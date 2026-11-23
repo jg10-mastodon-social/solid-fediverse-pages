@@ -40,10 +40,17 @@ function localBin() {
   return existsSync(bin) ? bin : 'netlify';
 }
 
-// The CLI stores the token it obtained at login. Used only if the environment
-// does not carry one, and read rather than required so that a human who has run
-// `netlify login` does not have to mint a personal access token as well.
+// The CLI stores the token it obtained at login. Newer versions write it to
+// ~/.config/netlify/token; older ones nested it in config.json. Used only if the
+// environment does not carry one, so that a human who has run `netlify login`
+// does not have to mint a personal access token as well.
 function storedToken() {
+  const bare = join(homedir(), '.config', 'netlify', 'token');
+  if (existsSync(bare)) {
+    const token = readFileSync(bare, 'utf8').trim();
+    if (token.length > 20) return token;
+  }
+
   const config = join(homedir(), '.config', 'netlify', 'config.json');
   if (!existsSync(config)) return null;
   try {
@@ -76,7 +83,13 @@ export class NetlifyClient {
       const { stdout } = await execFileAsync(localBin(), args, {
         cwd: repoRoot,
         maxBuffer: 32 * 1024 * 1024,
-        env: process.env,
+        // The CLI does not read ~/.config/netlify/token for `api` calls unless it
+        // is told to; passing it in the environment keeps one credential path for
+        // both the CLI and the HTTP calls below.
+        env: {
+          ...process.env,
+          ...(this.token ? { NETLIFY_AUTH_TOKEN: this.token } : {}),
+        },
         ...(input ? { input } : {}),
       });
       return stdout;
@@ -102,10 +115,12 @@ export class NetlifyClient {
     }
   }
 
+  // `netlify status` reports "not logged in" when only ~/.config/netlify/token
+  // exists, so ask the API instead of reading a sentence.
   async status() {
     try {
-      await this.cli(['status']);
-      return true;
+      const accounts = await this.accounts();
+      return Array.isArray(accounts) && accounts.length > 0;
     } catch {
       return false;
     }

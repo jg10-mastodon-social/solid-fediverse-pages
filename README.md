@@ -36,10 +36,12 @@ checks the result — both what the projects are and what they answer.
 
 Three things cannot be automated, and the tool says so rather than pretending:
 
-- **The Netlify ↔ GitHub app installation.** Linking a repo from the API needs
-  the installation id. Take it from any already-linked project in the team:
-  `netlify api getSite --data '{"siteId":"<id>"}'` and read
-  `build_settings.installation_id`.
+- **Linking a repository.** Netlify needs the team's GitHub app installation id
+  to link a repo from the API. `apply` reads it from any project that already
+  links a repository and uses it for the rest; if no project in the team does,
+  link one repo once in the dashboard (or run `--skip-link` and deploy from the
+  CLI). The content repository never needs a link at all: the LDP reads GitHub
+  at runtime, which is why `flowcoop.eu` works with no repo-linked project.
 - **The ORCID OAuth client.** Register it at orcid.org and put the id/secret in
   the topology (the secret may be `env:ORCID_CLIENT_SECRET`).
 - **The first push of the content repo.** `apply --scaffold <dir>` writes the

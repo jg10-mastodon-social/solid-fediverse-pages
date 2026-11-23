@@ -124,7 +124,7 @@ export function planProblems({ topology, plan }) {
   }
   if (!topology.instance.installation_id) {
     problems.push(
-      'instance.installation_id is empty: linking a GitHub repo from the API needs the Netlify GitHub app installation id',
+      'instance.installation_id is empty: link one repository in Netlify once (the GitHub app installation belongs to the team; apply then reads the id from that project), or run with --skip-link',
     );
   }
 

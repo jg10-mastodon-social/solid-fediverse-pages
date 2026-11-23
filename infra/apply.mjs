@@ -186,13 +186,15 @@ async function main() {
     ? Object.fromEntries(Object.entries(state.urls ?? {}))
     : predictedUrls(topology);
 
-  let plan = buildPlan({ topology, urls, secrets, environment: process.env });
-  const allProblems = planProblems({ topology, plan });
-  const problems = options.skipLink
-    ? allProblems.filter((problem) => !/installation_id/.test(problem))
-    : allProblems;
+  const makePlan = () => buildPlan({ topology, urls, secrets, environment: process.env });
+  const currentProblems = () => {
+    const all = planProblems({ topology, plan: makePlan() });
+    return options.skipLink ? all.filter((problem) => !/installation_id/.test(problem)) : all;
+  };
 
   if (options.dryRun) {
+    const plan = makePlan();
+    const problems = currentProblems();
     console.log(`instance ${instance.name}`);
     if (generated) console.log('  (new secrets would be generated on a real apply)');
     console.log(formatPlan(plan));
@@ -207,6 +209,29 @@ async function main() {
     return;
   }
 
+  const client = new NetlifyClient();
+
+  if (!(await client.status())) {
+    console.error(
+      'not logged in to Netlify: run `netlify login`, or export NETLIFY_AUTH_TOKEN (a token in ~/.config/netlify/token is used automatically)',
+    );
+    process.exit(2);
+  }
+
+  // The GitHub app installation belongs to the team, not to this repo: if the
+  // topology does not name one, read it from any project that already links a
+  // repository. Linking one repo once in the dashboard is enough, and every
+  // later instance inherits it.
+  if (!instance.installation_id && !options.skipLink) {
+    const sites = await client.sites();
+    const linked = sites.find((site) => site.build_settings?.installation_id);
+    if (linked) {
+      instance.installation_id = String(linked.build_settings.installation_id);
+      console.log(`installation id ${instance.installation_id} (read from ${linked.name})`);
+    }
+  }
+
+  const problems = currentProblems();
   if (problems.length > 0) {
     console.error(`cannot apply ${instance.name}:`);
     for (const problem of problems) console.error(`  ! ${problem}`);
@@ -214,12 +239,7 @@ async function main() {
     process.exit(2);
   }
 
-  const client = new NetlifyClient();
-
-  if (!(await client.status())) {
-    console.error('not logged in to Netlify: run `netlify login`, or export NETLIFY_AUTH_TOKEN');
-    process.exit(2);
-  }
+  let plan = makePlan();
 
   if (generated) {
     saveState(state);

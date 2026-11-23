@@ -5,9 +5,14 @@
 - Node 22.13 or newer (the pinned Netlify CLI requires it).
 - `npm install` — installs `netlify-cli` at the version in `package.json`.
 - A Netlify login: `netlify login`, or `NETLIFY_AUTH_TOKEN` for unattended runs.
-  The token is also used for environment variables, which go over HTTPS from
-  this process rather than as a command-line argument — arguments are visible in
-  `ps` to every other session on the device.
+  `apply` also reads the token `netlify login` leaves in
+  `~/.config/netlify/token` (older CLIs nested it in `config.json`), so a login
+  is enough. That token is also used for environment variables, which go over
+  HTTPS from this process rather than as a command-line argument — arguments
+  are visible in `ps` to every other session on the device.
+
+  Note that `netlify status` says "not logged in" when only that token file
+  exists; `apply` asks the API instead of reading that sentence.
 
 ## The topology
 
@@ -24,7 +29,7 @@ cp infra/topology.toml infra/topology.local.toml
 | `instance.content_repo` | `owner/name` of the pages repo — the pod's storage |
 | `instance.team` | Netlify team slug; empty uses the first team the CLI sees |
 | `instance.owner_webids` | **The write allowlist.** Empty means any Solid user may write |
-| `instance.installation_id` | Netlify's GitHub app installation id, for linking |
+| `instance.installation_id` | Netlify's GitHub app installation id, for linking. Leave empty and apply reads it from any repo-linked project in the team |
 | `*.subdomain` | The permanent hostname of each origin |
 | `idp.orcid_client_id/secret` | Literal, or `env:NAME` to read from the environment |
 
@@ -123,7 +128,7 @@ are kept in sync by hand.
 | Symptom | Cause |
 |---|---|
 | `cannot apply … owner_webids is empty` | Set the allowlist. It is the write permission model, not a formality |
-| `installation_id is empty` | Copy it from an already-linked project, or use `--skip-link` and link by hand |
+| `installation_id is empty` | The team has no repo-linked project yet. Link one repository once in the dashboard — `apply` reads the id from it — or run with `--skip-link` and deploy from the CLI |
 | `the name … is taken` | Netlify subdomains are global. Pick another `subdomain`; do not suffix silently, the name is an identity |
 | `not logged in to Netlify` | `netlify login`, or export `NETLIFY_AUTH_TOKEN` |
 | `no state for …` | Apply has not run, or the instance name differs from the state file |
