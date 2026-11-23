@@ -56,6 +56,11 @@ base = "sites/ldp"
 # renders. Actor records live in this project's Netlify Blobs.
 subdomain = "waterfutures-social"
 base = "sites/ap"
+# Edge functions need Deno to bundle, and Deno has no Android build, so this
+# project cannot be built from Termux. "proot" stages a copy under .deploy/ap
+# and builds it inside the Ubuntu container, where a glibc toolchain and Deno
+# both exist. The other three build natively on the phone.
+deploy_via = "proot"
 
 [hooks]
 # WebhookChannel2023 receiver. Note: the Netlify build of this service verifies

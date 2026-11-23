@@ -67,11 +67,16 @@ test('secrets are marked, not inlined twice', () => {
   assert.ok(ap.env.find((i) => i.key === 'ACTOR_KEY_ENCRYPTION_KEY').secret);
 });
 
-test('an empty write allowlist and a missing installation id are hard problems', () => {
-  const built = plan({ instance: { ...topology.instance, owner_webids: [], installation_id: '' } });
-  const problems = planProblems({ topology: { ...topology, instance: { ...topology.instance, owner_webids: [], installation_id: '' } }, plan: built });
+test('a missing installation id is not a problem: manual deploys are the default', () => {
+  const built = plan({ instance: { ...topology.instance, owner_webids: [] } });
+  const problems = planProblems({ topology: { ...topology, instance: { ...topology.instance, owner_webids: [] } }, plan: built });
   assert.ok(problems.some((p) => /owner_webids is empty/.test(p)));
-  assert.ok(problems.some((p) => /installation_id is empty/.test(p)));
+});
+
+test('a missing installation id is not a problem: manual deploys are the default', () => {
+  const bare = { ...topology, instance: { ...topology.instance, installation_id: '' } };
+  const built = buildPlan({ topology: bare, urls: predictedUrls(topology), secrets: ensureSecrets().secrets, environment: { ORCID_CLIENT_ID: 'APP-1', ORCID_CLIENT_SECRET: 's3cret' } });
+  assert.deepEqual(planProblems({ topology: bare, plan: built }), []);
 });
 
 test('a complete topology has no problems', () => {

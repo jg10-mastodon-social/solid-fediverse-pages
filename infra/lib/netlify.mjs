@@ -209,4 +209,4 @@ export class NetlifyClient {
   }
 }
 
-export { repoRoot };
+export { repoRoot, localBin as netlifyBin };

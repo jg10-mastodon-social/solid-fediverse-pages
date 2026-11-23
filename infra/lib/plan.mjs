@@ -108,6 +108,7 @@ export function buildPlan({ topology, urls, secrets, environment = {} }) {
       cmd: BUILD_COMMANDS[key],
     },
     env: env[key],
+    deployVia: topology[key].deploy_via ?? 'native',
   }));
 
   return { instance: instance.name, urls, projects };
@@ -117,14 +118,13 @@ export function planProblems({ topology, plan }) {
   const problems = [];
 
   if (!topology.instance.content_repo) problems.push('instance.content_repo is required');
+
+  // Not a warning. solid-github-netlify verifies any Solid-OIDC issuer and gates
+  // writes on `writeWebIds.length > 0 && …`, so an empty list makes the pod
+  // writable by anyone with a Solid login.
   if (!topology.instance.owner_webids?.length) {
     problems.push(
       'instance.owner_webids is empty: solid-github-netlify gates writes only on that list, so an empty list allows any Solid user to write',
-    );
-  }
-  if (!topology.instance.installation_id) {
-    problems.push(
-      'instance.installation_id is empty: link one repository in Netlify once (the GitHub app installation belongs to the team; apply then reads the id from that project), or run with --skip-link',
     );
   }
 

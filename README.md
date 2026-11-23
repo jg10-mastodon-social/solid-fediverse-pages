@@ -36,12 +36,13 @@ checks the result — both what the projects are and what they answer.
 
 Three things cannot be automated, and the tool says so rather than pretending:
 
-- **Linking a repository.** Netlify needs the team's GitHub app installation id
-  to link a repo from the API. `apply` reads it from any project that already
-  links a repository and uses it for the rest; if no project in the team does,
-  link one repo once in the dashboard (or run `--skip-link` and deploy from the
-  CLI). The content repository never needs a link at all: the LDP reads GitHub
-  at runtime, which is why `flowcoop.eu` works with no repo-linked project.
+- **Linking a repository is opt-in.** The default is a local build and a manual
+  deploy through the CLI (`netlify deploy --prod`), addressed by project id — no
+  Git link, no GitHub app installation, no Netlify-side build. `--link-repo`
+  switches to push-to-deploy, which does need the team's installation id; apply
+  reads it from any project that already links a repo. The content repository is
+  never linked either way: the LDP reads GitHub at runtime, which is why
+  `flowcoop.eu` works with no repo-linked project.
 - **The ORCID OAuth client.** Register it at orcid.org and put the id/secret in
   the topology (the secret may be `env:ORCID_CLIENT_SECRET`).
 - **The first push of the content repo.** `apply --scaffold <dir>` writes the
@@ -58,7 +59,8 @@ node infra/apply.mjs --dry-run --topology infra/topology.local.toml
 node infra/apply.mjs --topology infra/topology.local.toml \
                      --scaffold ../water-futures-content
 
-# create the content repo, then re-run apply so the LDP builds against it
+# creates the four projects, writes env, then builds and deploys each one
+# locally with the CLI. --no-deploy stops after configuration.
 cd ../water-futures-content && git init -b main && git add -A \
   && git commit -m "instance content" \
   && gh repo create <owner>/<repo> --public --source=. --push
@@ -108,6 +110,9 @@ styles, and the LDP serves them.
 - **The webhook project is a receiver only.** The Netlify build verifies the
   DPoP token, fetches the config document and returns. It does not dispatch
   handlers, index pages, or renew subscriptions.
+- **`ap` cannot be built on this phone.** Edge functions need Deno, which has no
+  Android build, so `ap` carries `deploy_via = "proot"` and is built inside the
+  Ubuntu container with its own dependency tree. The other three build natively.
 - **Base directory, not package directory.** Each project deploys with base set
   to `sites/<key>`, so every vendored `netlify.toml` keeps its relative paths
   untouched. Package directory would require rewriting all of them.

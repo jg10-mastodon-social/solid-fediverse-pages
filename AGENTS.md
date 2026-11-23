@@ -37,14 +37,16 @@ repository.
 ```bash
 npm test                                            # TOML reader + plan derivation
 node infra/apply.mjs --dry-run --topology infra/topology.local.toml
-node infra/apply.mjs --topology infra/topology.local.toml [--skip-link] [--scaffold DIR]
+node infra/apply.mjs --topology infra/topology.local.toml [--no-deploy] [--link-repo] [--scaffold DIR]
+node infra/deploy-one.mjs <idp|ldp|ap|hooks> [--build-only]
 node infra/doctor.mjs --topology infra/topology.local.toml
 node infra/destroy.mjs --topology infra/topology.local.toml [--yes] [--purge-secrets]
 ```
 
-`apply` is three passes — create unlinked, resolve origins and write env, link
-the repo and build — because one project's environment names another's origin.
-Keep that order.
+`apply` is three passes — create, resolve origins and write env, then deploy
+(or link) — because one project's environment names another's origin. Keep that
+order. Deploys are manual by default: the CLI builds each site locally with the
+environment from the plan and uploads it, so no Git link is involved.
 
 ## Layout
 

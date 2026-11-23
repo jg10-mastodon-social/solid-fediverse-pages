@@ -49,15 +49,47 @@ Three passes, in this order and for this reason:
 2. **resolve** the real origins from Netlify, rebuild the plan, write all
    environment variables. Origins are read back rather than assumed, so a
    name that had to change cannot leave stale references.
-3. **link** the content repo to each project, which queues the first build now
-   that the environment is correct.
+3. **deploy** each project: build it locally with the CLI, using the plan's
+   environment (`URL`, `DEPLOY_URL`, `JWKS`, the issuer URLs), then
+   `netlify deploy --prod`. No Git link, no GitHub app, no Netlify-side build.
 
 Re-running is idempotent: projects are found by id in the state file and updated
-in place; secrets are reused.
+in place; secrets are reused. A re-deploy reuses whatever is already built and
+only runs `npm install` where `node_modules` is missing.
 
-Useful flags: `--skip-link` to stop after configuration, `--scaffold <dir>` to
-write a content repo, `--owner-webid <webid>` (repeatable) and `--content-repo`
-to override the topology for one run.
+Flags: `--no-deploy` to stop after configuration, `--link-repo` to switch to
+push-to-deploy instead of manual deploys, `--include-proot` to include the
+project that cannot build here (below), `--no-install` to forbid dependency
+installs, `--scaffold <dir>` to write a content repo, plus `--owner-webid`
+(repeatable) and `--content-repo` to override the topology for one run.
+
+Deploy one project by hand when only that site changed:
+
+```bash
+node infra/deploy-one.mjs ldp
+node infra/deploy-one.mjs ap --build-only
+```
+
+## The project that cannot build here
+
+`ap` bundles edge functions, and Netlify's bundler needs Deno. Deno has no
+Android build: on this phone the CLI downloads an `x86_64` binary for
+`android/arm64` and fails. The Ubuntu container has Deno, but its glibc `esbuild`
+cannot run the Android binaries in this checkout's `node_modules`.
+
+So `ap` carries `deploy_via = "proot"`. `apply` skips it unless
+`--include-proot`, and `deploy-one.mjs ap` stages a copy under `.deploy/ap` and
+builds it inside the container with its own dependency tree. Expect the first
+run to take a long time: it installs the project's dependencies and a Netlify
+CLI inside proot (hundreds of megabytes, cached afterwards). Earlier runs on
+this device exceeded fifteen minutes before finishing.
+
+The other three — `ldp`, `idp`, `hooks` — build natively; `ldp` was measured at
+7.3 seconds including function bundling.
+
+`--link-repo` is the only path that needs a GitHub app installation. It is
+opt-in because, for this architecture, Netlify never has to build anything: the
+LDP reads the content repo at request time.
 
 ## Scaffold a content repo
 
@@ -128,7 +160,8 @@ are kept in sync by hand.
 | Symptom | Cause |
 |---|---|
 | `cannot apply … owner_webids is empty` | Set the allowlist. It is the write permission model, not a formality |
-| `installation_id is empty` | The team has no repo-linked project yet. Link one repository once in the dashboard — `apply` reads the id from it — or run with `--skip-link` and deploy from the CLI |
+| `--link-repo` complains about an installation | That flag needs Netlify's GitHub app; leave it off and use the default manual deploys |
+| A deploy fails on `npm install` | The site has no `node_modules` and `--no-install` was set, or the registry is unreachable |
 | `the name … is taken` | Netlify subdomains are global. Pick another `subdomain`; do not suffix silently, the name is an identity |
 | `not logged in to Netlify` | `netlify login`, or export `NETLIFY_AUTH_TOKEN` |
 | `no state for …` | Apply has not run, or the instance name differs from the state file |

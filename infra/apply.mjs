@@ -20,7 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { parseToml } from './lib/toml.mjs';
 import { buildPlan, planProblems, predictedUrls } from './lib/plan.mjs';
 import { ensureSecrets, loadState, saveState } from './lib/state.mjs';
-import { NetlifyClient, NetlifyError, repoRoot } from './lib/netlify.mjs';
+import { NetlifyClient, NetlifyError, repoRoot, netlifyBin } from './lib/netlify.mjs';
+import { deployProject } from './lib/deploy.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -33,7 +34,10 @@ function parseArgs(argv) {
     installationId: null,
     scaffold: null,
     force: false,
-    skipLink: false,
+    linkRepo: false,
+    deploy: true,
+    includeProot: false,
+    install: true,
     dryRun: false,
   };
 
@@ -52,7 +56,11 @@ function parseArgs(argv) {
       case '--owner-webid': options.ownerWebids.push(next()); break;
       case '--installation-id': options.installationId = next(); break;
       case '--scaffold': options.scaffold = next(); break;
-      case '--skip-link': options.skipLink = true; break;
+      case '--link-repo': options.linkRepo = true; break;
+      case '--no-deploy': options.deploy = false; break;
+      case '--deploy': options.deploy = true; break;
+      case '--include-proot': options.includeProot = true; break;
+      case '--no-install': options.install = false; break;
       case '--force': options.force = true; break;
       case '--dry-run': options.dryRun = true; break;
       case '-h':
@@ -73,7 +81,12 @@ function printHelp() {
   --owner-webid <webid>   add a writable WebID (repeatable)
   --installation-id <id>  Netlify's GitHub app installation id
   --scaffold <dir>        write a content repo from starter/ into <dir>
-  --skip-link             configure only; do not link the content repo
+  --no-deploy             configure only; do not build and deploy
+  --include-proot         also deploy projects whose deploy_via is proot
+                          (slow: builds inside the Ubuntu container)
+  --link-repo             link the content repo to each project instead of
+                          deploying (needs the GitHub app installation id)
+  --no-install            do not run npm install in a site that lacks node_modules
   --force                 allow --scaffold to write into a non-empty directory
   --dry-run               print the desired state and stop
 `);
@@ -187,10 +200,7 @@ async function main() {
     : predictedUrls(topology);
 
   const makePlan = () => buildPlan({ topology, urls, secrets, environment: process.env });
-  const currentProblems = () => {
-    const all = planProblems({ topology, plan: makePlan() });
-    return options.skipLink ? all.filter((problem) => !/installation_id/.test(problem)) : all;
-  };
+  const currentProblems = () => planProblems({ topology, plan: makePlan() });
 
   if (options.dryRun) {
     const plan = makePlan();
@@ -218,16 +228,19 @@ async function main() {
     process.exit(2);
   }
 
-  // The GitHub app installation belongs to the team, not to this repo: if the
-  // topology does not name one, read it from any project that already links a
-  // repository. Linking one repo once in the dashboard is enough, and every
-  // later instance inherits it.
-  if (!instance.installation_id && !options.skipLink) {
+  // Opt-in only: linking makes Netlify build on push, which needs the team's
+  // GitHub app installation. The default path never asks for it.
+  if (options.linkRepo && !instance.installation_id) {
     const sites = await client.sites();
     const linked = sites.find((site) => site.build_settings?.installation_id);
     if (linked) {
       instance.installation_id = String(linked.build_settings.installation_id);
       console.log(`installation id ${instance.installation_id} (read from ${linked.name})`);
+    } else {
+      console.error(
+        '--link-repo needs a GitHub app installation: link one repository in the Netlify dashboard once, or drop the flag and deploy by CLI (the default)',
+      );
+      process.exit(2);
     }
   }
 
@@ -305,10 +318,10 @@ another subdomain in the topology rather than letting the tool suffix it.`);
     console.log(`  ${project.key}: ${written} variables`);
   }
 
-  // Pass 3: link the content repo, which starts the first build.
-  if (options.skipLink) {
-    console.log('\nlink: skipped (--skip-link)');
-  } else {
+  // Pass 3: get the code onto the projects. The default is a local build and a
+  // manual deploy through the CLI — no Git link, no GitHub app installation.
+  // `--link-repo` is the opt-in alternative for push-to-deploy.
+  if (options.linkRepo) {
     console.log('\nlink');
     for (const project of plan.projects) {
       const record = state.sites[project.key];
@@ -320,6 +333,40 @@ another subdomain in the topology rather than letting the tool suffix it.`);
       await client.linkRepo({ siteId: record.id, repo: project.repo });
       console.log(`  ${project.key}: linked, build queued`);
     }
+  } else if (options.deploy) {
+    console.log('\ndeploy');
+    const failures = [];
+    let deployed = 0;
+    for (const project of plan.projects) {
+      if (project.deployVia === 'proot' && !options.includeProot) {
+        console.log(`  ${project.key}: skipped — deploy_via is proot (node infra/deploy-one.mjs ${project.key}, or --include-proot)`);
+        continue;
+      }
+      const site = await client.site(state.sites[project.key].id);
+      console.log(`  ${project.key} (${project.base}, ${project.deployVia})`);
+      const result = await deployProject({
+        project,
+        site,
+        token: client.token,
+        netlifyBin: netlifyBin(),
+        install: options.install,
+      });
+      if (result.ok) {
+        console.log(`    ok ${result.output}`);
+        deployed += 1;
+      } else {
+        console.log('    failed');
+        failures.push({ key: project.key, output: result.output });
+      }
+    }
+    if (failures.length > 0) {
+      console.error(`\n${failures.length} deploy(s) failed:`);
+      for (const failure of failures) console.error(`\n--- ${failure.key}\n${failure.output}`);
+      process.exit(1);
+    }
+    console.log(`\n${deployed} project(s) deployed`);
+  } else {
+    console.log('\ndeploy: skipped (--no-deploy); deploy later with `netlify deploy --prod` in each sites/<key>');
   }
 
   saveState(state);

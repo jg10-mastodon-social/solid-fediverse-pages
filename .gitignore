@@ -7,6 +7,9 @@ node_modules/
 infra/state/*.json
 !infra/state/.gitkeep
 
+# Staging trees for projects that must be built in the proot container.
+.deploy/
+
 # Local instance configuration, which may name ORCID credentials.
 infra/topology.local.toml
 infra/topology.*.local.toml
