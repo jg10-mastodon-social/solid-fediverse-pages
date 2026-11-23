@@ -1,0 +1,9 @@
+@prefix schema: <https://schema.org/> .
+@prefix ldp: <http://www.w3.org/ns/ldp#> .
+
+<#it> a schema:CollectionPage ;
+    schema:name "Topics" ;
+    schema:isPartOf <{{ldp}}/> .
+
+<{{ldp}}/topics/> a ldp:BasicContainer ;
+    schema:name "Topics" .

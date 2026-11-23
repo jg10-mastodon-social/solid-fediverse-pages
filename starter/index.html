@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>{{instance}}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src 'self' https:; img-src 'self' data: https:; font-src 'self' data: https:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="stylesheet" href="/styles/site.css" />
+    <script type="module" src="/components/load.js"></script>
+  </head>
+  <body>
+    <pos-app restore-previous-session>
+      <pos-router mode="pod">
+        <header class="site-header">
+          <h1>{{instance}}</h1>
+          <p class="lede">
+            A page that is also a pod resource, with a fediverse actor behind
+            the discussion below.
+          </p>
+        </header>
+
+        <main>
+          <section>
+            <h2>Topics</h2>
+            <pos-resource uri="{{ldp}}/topics/">
+              <pos-list rel="http://www.w3.org/ns/ldp#contains">
+                <template>
+                  <li><pos-rich-link><pos-label></pos-label></pos-rich-link></li>
+                </template>
+              </pos-list>
+            </pos-resource>
+            <noscript>
+              <p>
+                <a href="{{ldp}}/topics/">Topic pages</a> — listed by the pod when
+                JavaScript runs.
+              </p>
+            </noscript>
+          </section>
+
+          <section>
+            <h2>This page as data</h2>
+            <p>
+              The page is <code>index.html</code>; its metadata is
+              <a href="/index.ttl">index.ttl</a>, served from the same origin.
+            </p>
+          </section>
+
+          <sfp-discussion actor="{{ap_actor}}" outbox="{{ap_outbox}}"></sfp-discussion>
+        </main>
+
+        <footer class="site-footer">
+          <pos-login></pos-login>
+        </footer>
+      </pos-router>
+    </pos-app>
+  </body>
+</html>

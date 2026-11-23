@@ -1,0 +1,9 @@
+@prefix schema: <https://schema.org/> .
+@prefix sfp: <https://{{instance}}/ns#> .
+
+<#it> a schema:Article ;
+    schema:name "Example topic" ;
+    schema:url <{{ldp}}/topics/example/> ;
+    schema:isPartOf <{{ldp}}/topics/> ;
+    sfp:actor <{{ap_actor}}/example> ;
+    sfp:outbox <{{ap_actor}}/example/outbox/> .

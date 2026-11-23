@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Topics — {{instance}}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src 'self' https:; img-src 'self' data: https:; font-src 'self' data: https:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="stylesheet" href="/styles/site.css" />
+    <script type="module" src="/components/load.js"></script>
+  </head>
+  <body>
+    <pos-app restore-previous-session>
+      <pos-router mode="pod">
+        <header class="site-header">
+          <h1><a href="/">Topics</a></h1>
+          <p class="lede">Every topic page is its own pod resource and its own fediverse actor.</p>
+        </header>
+
+        <main>
+          <pos-resource uri="{{ldp}}/topics/">
+            <pos-list rel="http://www.w3.org/ns/ldp#contains">
+              <template>
+                <li><pos-rich-link><pos-label></pos-label></pos-rich-link></li>
+              </template>
+            </pos-list>
+          </pos-resource>
+          <noscript>
+            <p><a href="{{ldp}}/topics/">Listed by the pod</a> when JavaScript runs.</p>
+          </noscript>
+        </main>
+      </pos-router>
+    </pos-app>
+  </body>
+</html>

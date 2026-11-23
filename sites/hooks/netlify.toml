@@ -1,0 +1,20 @@
+[build]
+  command = "node scripts/generate-identity.ts"
+  publish = "public"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[context.dev.environment]
+  DEPLOY_URL = "http://localhost:9992"
+  WEBID = "http://localhost:9992/webid"
+  ISSUER = "http://localhost:9992"
+  WHITELISTED_ISSUERS = "http://localhost:3011"
+  WEBHOOK_CONFIG_URL = "http://localhost:9990/settings/webhooks.ttl"
+  HANDLER_BASE_URL = "https://example.com/handlers#"
+  SEND_TO_URL = "http://localhost:9992/webhook"
+
+[dev]
+  port = 9992
+  framework = "#static"

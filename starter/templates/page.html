@@ -1,0 +1,47 @@
+<!--
+  Page template.
+
+  Copy to <dir>/index.html, and an index.ttl beside it. Placeholders are filled
+  in by `node infra/apply.mjs --scaffold <dir>`:
+
+    {{instance}}   the instance name
+    {{ldp}}        the Solid LDP origin — the pod, and the site's origin
+    {{ap_actor}}   the ActivityPub actor for this page
+
+  An actor per page is the point: the page is a pod resource and the discussion
+  is a fediverse conversation, not a comments table in this repository.
+-->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>TITLE — {{instance}}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src 'self' https:; img-src 'self' data: https:; font-src 'self' data: https:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="stylesheet" href="/styles/site.css" />
+    <script type="module" src="/components/load.js"></script>
+  </head>
+  <body>
+    <pos-app restore-previous-session>
+      <pos-router mode="pod">
+        <header class="site-header">
+          <p class="lede"><a href="/topics/">Topics</a></p>
+          <h1>TITLE</h1>
+        </header>
+
+        <main>
+          <p>PROSE. Metadata lives in <a href="index.ttl">index.ttl</a>.</p>
+
+          <sfp-discussion
+            actor="{{ap_actor}}/SLUG"
+            outbox="{{ap_actor}}/SLUG/outbox/"
+          ></sfp-discussion>
+        </main>
+      </pos-router>
+    </pos-app>
+  </body>
+</html>

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@{{ACTOR_NAME}}@{{DOMAIN}}</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/@ionic/core/css/ionic.bundle.css"
+      rel="stylesheet"
+    />
+    <meta name="color-scheme" content="dark light" />
+    <script
+      type="module"
+      src="https://cdn.jsdelivr.net/npm/@ionic/core/dist/ionic/ionic.esm.js"
+    ></script>
+    <script
+      nomodule=""
+      src="https://cdn.jsdelivr.net/npm/@ionic/core/dist/ionic/ionic.js"
+    ></script>
+    <script
+      type="module"
+      src="https://cdn.jsdelivr.net/npm/@pod-os/elements/dist/elements/elements.esm.js"
+    ></script>
+    <link
+      href="https://cdn.jsdelivr.net/npm/@pod-os/elements/dist/elements/elements.css"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="https://cdn.simplecss.org/simple.min.css" />
+    <script src="/components/ImportHtml.js" defer></script>
+  </head>
+  <body>
+    <ion-content class="ion-padding">
+      <pos-app restore-previous-session>
+        <pos-router mode="pod">
+          <pos-resource uri="{{BASE_URL}}/{{ACTOR_NAME}}">
+            <h1>
+              <pos-value
+                predicate="https://www.w3.org/ns/activitystreams#name"
+              ></pos-value>
+              <small>@{{ACTOR_NAME}}@{{DOMAIN}}</small>
+            </h1>
+            <p>
+              <pos-value
+                predicate="https://www.w3.org/ns/activitystreams#summary"
+              ></pos-value>
+            </p>
+            <pos-list rel="https://www.w3.org/ns/activitystreams#outbox" fetch>
+              <template>
+                <import-html
+                  src="/templates/discussion/header.html"
+                ></import-html>
+                <import-html
+                  src="/templates/discussion/outbox.html"
+                ></import-html>
+              </template>
+            </pos-list>
+          </pos-resource>
+          <div>
+            <pos-login>
+              <div slot="if-logged-in">
+                <h3>Inbox</h3>
+                <pos-resource uri="{{BASE_URL}}/{{ACTOR_NAME}}">
+                  <pos-switch>
+                    <pos-case if-property="http://www.w3.org/ns/ldp#inbox">
+                      <template>
+                        <pos-list rel="http://www.w3.org/ns/ldp#inbox" fetch>
+                          <template>
+                            <import-html
+                              src="/templates/discussion/inbox.html"
+                            ></import-html>
+                          </template>
+                        </pos-list>
+                      </template>
+                    </pos-case>
+                  </pos-switch>
+                </pos-resource>
+                <import-html src="/templates/actor-controls/actor-controls.html"></import-html>
+              </div>
+            </pos-login>
+          </div>
+        </pos-router>
+      </pos-app>
+    </ion-content>
+    <script type="module" src="/components/WebidResource.js"></script>
+    <script type="module" src="/templates/update-location.js"></script>
+    <script type="module" src="/components/Boost.js"></script>
+  </body>
+</html>

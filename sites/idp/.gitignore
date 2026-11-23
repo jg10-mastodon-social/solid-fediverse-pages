@@ -1,0 +1,10 @@
+node_modules/
+.netlify/
+public/
+.build/
+src/private-key.ts
+src/base-url.ts
+coverage/
+*.log
+.env
+.env.local

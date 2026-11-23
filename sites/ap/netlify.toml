@@ -1,0 +1,23 @@
+[build]
+  command = "node scripts/generate-identity.ts"
+  publish = "public"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[context.dev.environment]
+  CONTEXT = "dev"
+  DEPLOY_URL = "http://localhost:9991"
+  WEBID = "http://localhost:9991/webid"
+  ISSUER = "http://localhost:9991"
+  WHITELISTED_ISSUERS = "http://localhost:3011"
+  SOLID_STORAGE_BASE_URL = "http://localhost:9990/"
+  SEND_TO_URL = "http://localhost:9991/outbox"
+  ACTOR_FETCH_ALLOW_PRIVATE_HOSTS = "localhost,127.0.0.1"
+  ADMIN_WEBID = "http://localhost:9991/webid"
+  ACTOR_KEY_ENCRYPTION_KEY = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+
+[dev]
+  port = 9991
+  framework = "#static"

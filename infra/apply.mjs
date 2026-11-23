@@ -1,0 +1,329 @@
+#!/usr/bin/env node
+// Creates or reconciles the four Netlify projects for one instance.
+//
+// Three passes, because the environment of one project names the origins of
+// the others and an origin only exists once its project does:
+//
+//   1. create   — every project, unlinked, so nothing builds against a
+//                 half-configured environment
+//   2. resolve  — read back the real origins, rebuild the plan, write env
+//   3. link     — attach the content repo to each project, which triggers the
+//                 first build now that the environment is in place
+//
+// Re-running is safe: existing projects are found by id in the state file and
+// updated in place. Secrets are generated once and reused, so a destroy/apply
+// cycle does not change identity.
+
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseToml } from './lib/toml.mjs';
+import { buildPlan, planProblems, predictedUrls } from './lib/plan.mjs';
+import { ensureSecrets, loadState, saveState } from './lib/state.mjs';
+import { NetlifyClient, NetlifyError, repoRoot } from './lib/netlify.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+function parseArgs(argv) {
+  const options = {
+    topology: join(here, 'topology.toml'),
+    instance: null,
+    contentRepo: null,
+    ownerWebids: [],
+    installationId: null,
+    scaffold: null,
+    force: false,
+    skipLink: false,
+    dryRun: false,
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    const next = () => {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) throw new Error(`${arg} needs a value`);
+      i += 1;
+      return value;
+    };
+    switch (arg) {
+      case '--topology': options.topology = next(); break;
+      case '--instance': options.instance = next(); break;
+      case '--content-repo': options.contentRepo = next(); break;
+      case '--owner-webid': options.ownerWebids.push(next()); break;
+      case '--installation-id': options.installationId = next(); break;
+      case '--scaffold': options.scaffold = next(); break;
+      case '--skip-link': options.skipLink = true; break;
+      case '--force': options.force = true; break;
+      case '--dry-run': options.dryRun = true; break;
+      case '-h':
+      case '--help': printHelp(); process.exit(0); break;
+      default: throw new Error(`unknown argument ${arg}`);
+    }
+  }
+
+  return options;
+}
+
+function printHelp() {
+  console.log(`Usage: node infra/apply.mjs [options]
+
+  --topology <file>       topology to read (default infra/topology.toml)
+  --instance <name>       override instance.name
+  --content-repo <o/r>    override instance.content_repo
+  --owner-webid <webid>   add a writable WebID (repeatable)
+  --installation-id <id>  Netlify's GitHub app installation id
+  --scaffold <dir>        write a content repo from starter/ into <dir>
+  --skip-link             configure only; do not link the content repo
+  --force                 allow --scaffold to write into a non-empty directory
+  --dry-run               print the desired state and stop
+`);
+}
+
+function loadTopology(path) {
+  if (!existsSync(path)) throw new Error(`no topology at ${path}`);
+  return parseToml(readFileSync(path, 'utf8'));
+}
+
+function applyOverrides(topology, options) {
+  const instance = topology.instance;
+  if (!instance) throw new Error('topology is missing [instance]');
+  if (options.instance) instance.name = options.instance;
+  if (options.contentRepo) instance.content_repo = options.contentRepo;
+  if (options.installationId) instance.installation_id = options.installationId;
+  if (options.ownerWebids.length > 0) instance.owner_webids = options.ownerWebids;
+  return topology;
+}
+
+function sameRepo(site, contentRepo) {
+  const linked = site?.build_settings ?? {};
+  return (linked.repo_url ?? '').toLowerCase().includes(contentRepo.toLowerCase())
+    || (linked.repo_path ?? '').toLowerCase() === contentRepo.toLowerCase();
+}
+
+function formatPlan(plan) {
+  const lines = [];
+  for (const project of plan.projects) {
+    lines.push(`  ${project.key.padEnd(6)} ${project.name}  ${project.url}`);
+    lines.push(`         base ${project.base} · publish ${project.publish} · functions ${project.functions}`);
+    lines.push(`         build ${project.command}`);
+    for (const item of project.env) {
+      const shown = item.secret ? '<secret>' : item.value;
+      lines.push(`         env ${item.key}=${shown}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+// --- scaffold -------------------------------------------------------------
+
+const TEXT_EXTENSIONS = new Set(['.html', '.ttl', '.js', '.mjs', '.css', '.json', '.md', '.toml', '.txt']);
+
+function substitutions(topology, urls) {
+  const { instance } = topology;
+  return {
+    instance: instance.name,
+    content_repo: instance.content_repo,
+    ldp: urls.ldp,
+    idp: urls.idp,
+    ap: urls.ap,
+    hooks: urls.hooks,
+    ap_actor: `${urls.ap}/${instance.name}`,
+    ap_outbox: `${urls.ap}/${instance.name}/outbox/`,
+  };
+}
+
+function fill(text, values) {
+  return text.replace(/\{\{([a-z_]+)\}\}/g, (match, key) => (key in values ? values[key] : match));
+}
+
+function walk(dir) {
+  const out = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...walk(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+function scaffold(target, topology, urls, { force }) {
+  const destination = resolve(target);
+  if (existsSync(destination) && readdirSync(destination).length > 0 && !force) {
+    throw new Error(`${destination} is not empty (use --force to write into it)`);
+  }
+  const source = join(repoRoot, 'starter');
+  const values = substitutions(topology, urls);
+  let written = 0;
+
+  for (const file of walk(source)) {
+    const rel = relative(source, file);
+    const to = join(destination, rel);
+    mkdirSync(dirname(to), { recursive: true });
+    if (TEXT_EXTENSIONS.has(extname(file))) {
+      writeFileSync(to, fill(readFileSync(file, 'utf8'), values));
+    } else {
+      cpSync(file, to);
+    }
+    written += 1;
+  }
+
+  return { destination, written, values };
+}
+
+// --- main -----------------------------------------------------------------
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+  const topology = applyOverrides(loadTopology(options.topology), options);
+  const { instance } = topology;
+
+  const state = loadState(instance.name);
+  const { secrets, generated } = ensureSecrets(state.secrets);
+  state.secrets = secrets;
+
+  const known = Object.keys(state.sites ?? {}).length === 4;
+  const urls = known
+    ? Object.fromEntries(Object.entries(state.urls ?? {}))
+    : predictedUrls(topology);
+
+  let plan = buildPlan({ topology, urls, secrets, environment: process.env });
+  const allProblems = planProblems({ topology, plan });
+  const problems = options.skipLink
+    ? allProblems.filter((problem) => !/installation_id/.test(problem))
+    : allProblems;
+
+  if (options.dryRun) {
+    console.log(`instance ${instance.name}`);
+    if (generated) console.log('  (new secrets would be generated on a real apply)');
+    console.log(formatPlan(plan));
+    if (problems.length > 0) {
+      console.log('\nwould stop because:');
+      for (const problem of problems) console.log(`  ! ${problem}`);
+    }
+    if (options.scaffold) {
+      const result = scaffold(options.scaffold, topology, urls, { force: options.force });
+      console.log(`\nscaffolded ${result.written} files into ${result.destination}`);
+    }
+    return;
+  }
+
+  if (problems.length > 0) {
+    console.error(`cannot apply ${instance.name}:`);
+    for (const problem of problems) console.error(`  ! ${problem}`);
+    console.error('\nFix these in the topology (or pass the matching flag) and run again.');
+    process.exit(2);
+  }
+
+  const client = new NetlifyClient();
+
+  if (!(await client.status())) {
+    console.error('not logged in to Netlify: run `netlify login`, or export NETLIFY_AUTH_TOKEN');
+    process.exit(2);
+  }
+
+  if (generated) {
+    saveState(state);
+    console.log(`generated secrets -> ${saveState(state)}`);
+  }
+
+  let accountSlug = instance.team;
+  if (!accountSlug) {
+    const accounts = await client.accounts();
+    if (!accounts.length) throw new Error('no Netlify team found; set instance.team in the topology');
+    accountSlug = accounts[0].slug;
+    console.log(`team: ${accountSlug} (first of ${accounts.length}; set instance.team to pin it)`);
+  }
+
+  // Pass 1: create any project that does not exist yet, unlinked.
+  for (const project of plan.projects) {
+    const record = state.sites?.[project.key];
+    if (record?.id) {
+      const site = await client.site(record.id);
+      if (site) {
+        console.log(`${project.key}: exists (${site.name})`);
+        state.sites[project.key] = { id: site.id, name: site.name, url: site.ssl_url ?? site.url };
+        continue;
+      }
+      console.log(`${project.key}: id in state is stale, creating again`);
+    }
+
+    try {
+      const site = await client.createSite({ accountSlug, name: project.name });
+      state.sites = { ...(state.sites ?? {}), [project.key]: { id: site.id, name: site.name, url: site.ssl_url ?? site.url } };
+      saveState(state);
+      console.log(`${project.key}: created ${site.name} (${site.id})`);
+    } catch (error) {
+      if (error instanceof NetlifyError && /already|exists|taken/i.test(error.message)) {
+        console.error(`${project.key}: the name ${project.name} is taken. Origins are identities — pick
+another subdomain in the topology rather than letting the tool suffix it.`);
+      }
+      throw error;
+    }
+  }
+
+  // Pass 2: resolve the real origins, then write environment.
+  urls.idp = state.sites.idp.url;
+  urls.ldp = state.sites.ldp.url;
+  urls.ap = state.sites.ap.url;
+  urls.hooks = state.sites.hooks.url;
+  state.urls = urls;
+  saveState(state);
+
+  plan = buildPlan({ topology, urls, secrets, environment: process.env });
+  console.log('\nenvironment');
+  for (const project of plan.projects) {
+    const site = await client.site(state.sites[project.key].id);
+    let written = 0;
+    for (const item of project.env) {
+      if (!item.value) {
+        console.log(`  ${project.key}: skipped ${item.key} (empty)`);
+        continue;
+      }
+      await client.setEnv(site, item);
+      written += 1;
+    }
+    console.log(`  ${project.key}: ${written} variables`);
+  }
+
+  // Pass 3: link the content repo, which starts the first build.
+  if (options.skipLink) {
+    console.log('\nlink: skipped (--skip-link)');
+  } else {
+    console.log('\nlink');
+    for (const project of plan.projects) {
+      const record = state.sites[project.key];
+      const site = await client.site(record.id);
+      if (sameRepo(site, instance.content_repo)) {
+        console.log(`  ${project.key}: already linked to ${instance.content_repo}`);
+        continue;
+      }
+      await client.linkRepo({ siteId: record.id, repo: project.repo });
+      console.log(`  ${project.key}: linked, build queued`);
+    }
+  }
+
+  saveState(state);
+
+  console.log(`\ninstance ${instance.name}`);
+  for (const project of plan.projects) {
+    console.log(`  ${project.key.padEnd(6)} ${urls[project.key]}`);
+  }
+  console.log(`\nstate: ${saveState(state)}`);
+
+  if (options.scaffold) {
+    const result = scaffold(options.scaffold, topology, urls, { force: options.force });
+    console.log(`\nscaffolded ${result.written} files into ${result.destination}`);
+    console.log('next:');
+    console.log(`  cd ${result.destination}`);
+    console.log('  git init -b main && git add -A && git commit -m "instance content"');
+    console.log(`  gh repo create ${instance.content_repo} --public --source=. --push`);
+    console.log('  # then re-run apply so the LDP builds against a repo that has a first commit');
+  } else {
+    console.log(`\nnext: node infra/apply.mjs --scaffold ../${instance.name}-content`);
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});

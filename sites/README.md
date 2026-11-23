@@ -1,0 +1,43 @@
+# sites/
+
+Four vendored snapshots, each a deployable Netlify project. They are upstream
+repositories copied at the commits in `SOURCES.json`, with their `.git`
+directories removed — this repo is one checkout, not four submodules, so a
+change spanning a service and the infrastructure that configures it is one
+commit.
+
+## What was changed after copying
+
+Only the `[dev]` port numbers, so the four can run at once:
+
+| site | dev port | note |
+|---|---|---|
+| `ldp` | 9990 | was 9999 |
+| `ap` | 9991 | was 9999; `SOLID_STORAGE_BASE_URL` now points at 9990 |
+| `hooks` | 9992 | was 9999; config URL now ``http://localhost:9990/settings/webhooks.ttl`` |
+| `idp` | 3011 | unchanged |
+
+In `ap` and `hooks`, `WHITELISTED_ISSUERS` in `[context.dev.environment]` points
+at the IdP's dev port (3011) rather than at itself, which is what the deployed
+instances do.
+
+Nothing else is modified. Resist editing these directories: a change here is
+either an upstream contribution or a fork, and either way it should be visible
+as a diff against the recorded commit.
+
+## How the base directory is used
+
+Each project is deployed with Netlify's **base directory** set to its folder
+(`sites/ldp`, `sites/idp`, …) and the base left as the repo root. That is why
+every `netlify.toml` in here still says `publish = "public"` and
+`directory = "netlify/functions"` — those paths resolve against the base
+directory. The alternative (package directory) needs every path rewritten to be
+repo-root relative for no gain here.
+
+## Re-vendoring
+
+```bash
+scripts/vendor-sites.sh            # clone each at HEAD, strip .git, record SHAs
+```
+
+Then re-apply the port changes above, and run `node infra/doctor.mjs`.

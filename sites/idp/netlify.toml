@@ -1,0 +1,16 @@
+[build]
+  command = "npx tsx scripts/generate-identity.ts"
+  publish = "public"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[dev]
+  port = 3011
+  framework = "#static"
+
+[[headers]]
+  for = "/jwks.json"
+  [headers.values]
+    Access-Control-Allow-Origin = "*"

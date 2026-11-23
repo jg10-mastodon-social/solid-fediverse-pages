@@ -1,0 +1,15 @@
+@prefix ldp: <http://www.w3.org/ns/ldp#> .
+@prefix schema: <https://schema.org/> .
+
+# Webhook configuration for this instance.
+#
+# The webhook project fetches this document on every delivery and returns. The
+# Netlify build of the service does not dispatch handler definitions yet, so
+# this is intentionally only a well-formed document at a stable URL — the thing
+# the receiver needs in order to answer 200 instead of 500.
+#
+# When handler dispatch exists, define handlers here and grant the webhook's
+# WebID access to whatever they read or write.
+<> a ldp:Resource ;
+    schema:name "Webhook configuration" ;
+    schema:description "No handlers are declared." .

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Example topic — {{instance}}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src 'self' https:; img-src 'self' data: https:; font-src 'self' data: https:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="stylesheet" href="/styles/site.css" />
+    <script type="module" src="/components/load.js"></script>
+  </head>
+  <body>
+    <pos-app restore-previous-session>
+      <pos-router mode="pod">
+        <header class="site-header">
+          <p class="lede"><a href="/topics/">Topics</a></p>
+          <h1>Example topic</h1>
+        </header>
+
+        <main>
+          <p>
+            This page is a placeholder. Its prose is here in the HTML, its
+            metadata is in <a href="index.ttl">index.ttl</a>, and the discussion
+            below is read from the fediverse rather than stored in this repo.
+          </p>
+          <p>
+            To make a real topic: copy this directory, rename it, edit both
+            files, and create an actor for it on the ActivityPub project.
+          </p>
+
+          <sfp-discussion actor="{{ap_actor}}/example" outbox="{{ap_actor}}/example/outbox/"></sfp-discussion>
+        </main>
+      </pos-router>
+    </pos-app>
+  </body>
+</html>

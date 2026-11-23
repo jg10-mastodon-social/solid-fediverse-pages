@@ -1,0 +1,15 @@
+@prefix schema: <https://schema.org/> .
+@prefix sfp: <https://{{instance}}/ns#> .
+@prefix ldp: <http://www.w3.org/ns/ldp#> .
+
+# The home page. Its HTML carries the prose; this document carries identity,
+# links and the fediverse binding, and is what another agent or app reads.
+<#it> a schema:WebPage ;
+    schema:name "{{instance}}" ;
+    schema:url <{{ldp}}/> ;
+    schema:isPartOf <{{ldp}}/> ;
+    sfp:actor <{{ap_actor}}> ;
+    sfp:outbox <{{ap_outbox}}> .
+
+<{{ldp}}/> a ldp:BasicContainer ;
+    schema:name "{{instance}}" .

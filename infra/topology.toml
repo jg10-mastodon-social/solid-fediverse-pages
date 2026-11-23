@@ -1,0 +1,66 @@
+# Instance topology.
+#
+# This file names an instance of the stack. `infra/apply.mjs` reads it, creates
+# or updates the four Netlify projects, and derives every environment variable
+# from the origins it resolves. Nothing here is secret: secrets are either read
+# from the environment ("env:NAME") or generated once and kept in
+# infra/state/<instance>.json.
+#
+# Origins are identities. A WebID, an OIDC issuer and an ActivityPub actor URI
+# are all bound to the hostname they are published on, so the `subdomain`
+# values below are the permanent names of this instance. Changing one later
+# invalidates every login, ACL entry and follower. `*.netlify.app` is fine to
+# start with, but treat the deployment as disposable until a custom domain is
+# registered (that step is planned as a later addition, not built yet).
+
+[instance]
+# Short name for this deployment. Used for the state file and the scaffold.
+name = "water-futures"
+
+# The repo holding the pages. It is the pod's storage and nothing else: no
+# netlify.toml, no build, not a Netlify project. Created from starter/.
+content_repo = "jg10-mastodon-social/water-futures-content"
+content_branch = "main"
+
+# Netlify team slug. Leave empty to use the first team the CLI is logged in to.
+team = ""
+
+# WebIDs allowed to write through the LDP. This list *is* the write permission
+# model: solid-github-netlify verifies any Solid-OIDC issuer and only gates
+# writes on this list, so an empty list means anyone with a Solid login can PUT.
+# Add the new IdP's own WebIDs (https://<idp>/profile/<orcid>#me) as well as any
+# external WebID you want to log in with.
+owner_webids = []
+
+# Netlify's GitHub app installation id for this account. Needed to link a repo
+# from the API. If you have linked any repo in this team before, take it from an
+# existing project: `netlify api getSite --data '{"siteId":"<id>"}'` and read
+# build_settings.installation_id. Empty means apply will stop and ask for it.
+installation_id = ""
+
+[idp]
+# ORCID-backed Solid-OIDC issuer. WebIDs are <url>/profile/<orcid>#me.
+subdomain = "waterfutures-id"
+base = "sites/idp"
+orcid_client_id = "env:ORCID_CLIENT_ID"
+orcid_client_secret = "env:ORCID_CLIENT_SECRET"
+
+[ldp]
+# Solid LDP over the content repo: it serves the pages and the Turtle, so the
+# site and the pod share one origin. There is no separate static site project.
+subdomain = "waterfutures-pod"
+base = "sites/ldp"
+
+[ap]
+# ActivityPub: one actor per topic page. Its outbox is the discussion a page
+# renders. Actor records live in this project's Netlify Blobs.
+subdomain = "waterfutures-social"
+base = "sites/ap"
+
+[hooks]
+# WebhookChannel2023 receiver. Note: the Netlify build of this service verifies
+# the DPoP token and fetches the config document, then returns; it does not
+# dispatch handlers, index pages, or renew subscriptions. It is deployed so the
+# receiver half is live and testable, not because anything is dispatched yet.
+subdomain = "waterfutures-hooks"
+base = "sites/hooks"

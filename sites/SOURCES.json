@@ -1,0 +1,10 @@
+{
+  "note": "Vendored snapshots. Upstream stays the source of truth until these are deliberately forked. Re-vendor with scripts/vendor-sites.sh, then re-apply the dev-port changes documented in sites/README.md.",
+  "sites": {
+    "ldp": { "repo": "jg10-mastodon-social/solid-github-netlify", "commit": "a6bf32236ae08f43ba802c2273e21206de0e990a", "role": "Solid LDP over the content repo — serves the pages and the Turtle" },
+    "idp": { "repo": "jg10-mastodon-social/orcid-idp-netlify", "commit": "a7bfa15e35980cbdabb2d9b31682f30d33d6f38f", "role": "Solid-OIDC issuer backed by ORCID; WebIDs at /profile/<orcid>#me" },
+    "ap": { "repo": "jg10-mastodon-social/solid-activitypub-netlify", "commit": "5115032570408f4b9f1e50320654512beff76175", "role": "ActivityPub actor, outbox and inbox, stored on the LDP" },
+    "hooks": { "repo": "jg10-mastodon-social/solid-webhook-netlify", "commit": "7cc464adb82eb06466a57dd5d6cef92532917437", "role": "WebhookChannel2023 receiver (verifies DPoP, fetches config, returns)" }
+  },
+  "vendoredAt": "2026-11-24"
+}

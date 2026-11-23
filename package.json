@@ -1,0 +1,20 @@
+{
+  "name": "solid-fediverse-pages",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A Solid pod, an ORCID identity provider and an ActivityPub actor per page, deployed as Netlify projects from one repository — applied and destroyed by script.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --test \"infra/test/*.test.mjs\"",
+    "plan": "node infra/apply.mjs --dry-run",
+    "apply": "node infra/apply.mjs",
+    "doctor": "node infra/doctor.mjs",
+    "destroy": "node infra/destroy.mjs"
+  },
+  "devDependencies": {
+    "netlify-cli": "27.20.1"
+  }
+}

@@ -1,0 +1,153 @@
+// Turns a topology into the desired state of four Netlify projects.
+//
+// Pure: no network, no filesystem. Given the topology, the origins and the
+// secrets, it says exactly what each project should look like — repo link,
+// build settings, environment variables. apply.mjs reconciles the world against
+// this; doctor.mjs compares the world back to it.
+
+export const PROJECT_KEYS = ['idp', 'ldp', 'ap', 'hooks'];
+
+const BUILD_COMMANDS = {
+  idp: 'npx tsx scripts/generate-identity.ts',
+  ldp: 'node scripts/derive-repo-start-year.mjs',
+  ap: 'node scripts/generate-identity.ts',
+  hooks: 'node scripts/generate-identity.ts',
+};
+
+export function predictedUrls(topology) {
+  const urls = {};
+  for (const key of PROJECT_KEYS) {
+    urls[key] = `https://${topology[key].subdomain}.netlify.app`;
+  }
+  return urls;
+}
+
+export function buildPlan({ topology, urls, secrets, environment = {} }) {
+  const { instance } = topology;
+  const contentRepo = instance.content_repo;
+  const branch = instance.content_branch || 'main';
+  const ownerWebids = instance.owner_webids ?? [];
+
+  const ctx = {
+    instance: instance.name,
+    content_repo: contentRepo,
+    ...urls,
+  };
+
+  // `{{idp}}` and friends resolve against origins; `env:NAME` reads the
+  // environment, so a secret can stay out of the topology file entirely.
+  const resolve = (value) => {
+    const text = String(value);
+    if (text.startsWith('env:')) return environment[text.slice(4)] ?? '';
+    return text.replace(/\{\{([a-z_]+)\}\}/g, (_, name) => {
+      if (!(name in ctx)) throw new Error(`topology: unknown reference {{${name}}}`);
+      return ctx[name];
+    });
+  };
+
+  const idp = urls.idp;
+  const ldp = urls.ldp;
+  const ap = urls.ap;
+  const hooks = urls.hooks;
+
+  const env = {
+    idp: [
+      { key: 'ISSUER', value: idp },
+      { key: 'WEBID', value: `${idp}/webid` },
+      { key: 'WHITELISTED_ISSUERS', value: idp },
+      { key: 'ORCID_CLIENT_ID', value: resolve(topology.idp.orcid_client_id ?? '') },
+      { key: 'ORCID_CLIENT_SECRET', value: resolve(topology.idp.orcid_client_secret ?? ''), secret: true },
+      { key: 'JWKS', value: secrets.idp.JWKS, secret: true },
+    ],
+    ldp: [
+      { key: 'GITHUB_REPO', value: contentRepo },
+      { key: 'GITHUB_REF', value: branch },
+      { key: 'OWNER_WEBIDS', value: ownerWebids.join(',') },
+    ],
+    ap: [
+      { key: 'ISSUER', value: ap },
+      { key: 'WEBID', value: `${ap}/webid` },
+      { key: 'WHITELISTED_ISSUERS', value: idp },
+      { key: 'SOLID_STORAGE_BASE_URL', value: `${ldp}/` },
+      { key: 'SEND_TO_URL', value: `${ap}/outbox` },
+      { key: 'ADMIN_WEBID', value: ownerWebids[0] ?? '' },
+      { key: 'ACTOR_KEY_ENCRYPTION_KEY', value: secrets.ap.ACTOR_KEY_ENCRYPTION_KEY, secret: true },
+      { key: 'JWKS', value: secrets.ap.JWKS, secret: true },
+    ],
+    hooks: [
+      { key: 'ISSUER', value: hooks },
+      { key: 'WEBID', value: `${hooks}/webid` },
+      { key: 'WHITELISTED_ISSUERS', value: idp },
+      { key: 'WEBHOOK_CONFIG_URL', value: `${ldp}/settings/webhooks.ttl` },
+      { key: 'HANDLER_BASE_URL', value: `${hooks}/#handlers` },
+      { key: 'SEND_TO_URL', value: `${hooks}/webhook` },
+    ],
+  };
+
+  const repo = {
+    provider: 'github',
+    repo_path: contentRepo,
+    repo_branch: branch,
+    allowed_branches: [branch],
+    ...(instance.installation_id ? { installation_id: instance.installation_id } : {}),
+  };
+
+  const projects = PROJECT_KEYS.map((key) => ({
+    key,
+    name: topology[key].subdomain,
+    url: urls[key],
+    base: topology[key].base,
+    publish: 'public',
+    functions: 'netlify/functions',
+    command: BUILD_COMMANDS[key],
+    repo: {
+      ...repo,
+      base: topology[key].base,
+      dir: 'public',
+      functions_dir: 'netlify/functions',
+      cmd: BUILD_COMMANDS[key],
+    },
+    env: env[key],
+  }));
+
+  return { instance: instance.name, urls, projects };
+}
+
+export function planProblems({ topology, plan }) {
+  const problems = [];
+
+  if (!topology.instance.content_repo) problems.push('instance.content_repo is required');
+  if (!topology.instance.owner_webids?.length) {
+    problems.push(
+      'instance.owner_webids is empty: solid-github-netlify gates writes only on that list, so an empty list allows any Solid user to write',
+    );
+  }
+  if (!topology.instance.installation_id) {
+    problems.push(
+      'instance.installation_id is empty: linking a GitHub repo from the API needs the Netlify GitHub app installation id',
+    );
+  }
+
+  const idp = plan.projects.find((project) => project.key === 'idp');
+  const orcidId = idp?.env.find((item) => item.key === 'ORCID_CLIENT_ID');
+  if (orcidId && !orcidId.value) {
+    problems.push(
+      'idp: ORCID_CLIENT_ID is empty: register an OAuth client at orcid.org, or set ORCID_CLIENT_ID in the environment',
+    );
+  }
+  const orcidSecret = idp?.env.find((item) => item.key === 'ORCID_CLIENT_SECRET');
+  if (orcidSecret && !orcidSecret.value) {
+    problems.push('idp: ORCID_CLIENT_SECRET is empty (set ORCID_CLIENT_SECRET in the environment)');
+  }
+
+  for (const project of plan.projects) {
+    const blank = project.env
+      .filter((item) => !item.value && !(project.key === 'idp' && item.key.startsWith('ORCID_')))
+      .map((item) => item.key);
+    if (blank.length > 0) {
+      problems.push(`${project.key}: ${blank.join(', ')} resolved to an empty value`);
+    }
+  }
+
+  return problems;
+}

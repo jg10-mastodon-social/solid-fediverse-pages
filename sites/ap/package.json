@@ -1,0 +1,38 @@
+{
+  "name": "solid-activitypub-netlify",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "generate:identity": "node scripts/generate-identity.ts",
+    "build": "npm run generate:identity",
+    "test": "vitest run",
+    "test:unit": "vitest run unit",
+    "test:integration": "vitest run integration ui",
+    "test:e2e": "vitest run e2e",
+    "dev": "netlify dev --context dev",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.4",
+    "@netlify/functions": "^2.8.1",
+    "@soid/core": "^0.1.0",
+    "@solid/access-token-verifier": "^2.1.1",
+    "jose": "^5.9.6",
+    "jsonld": "^8.3.2",
+    "n3": "^1.23.1"
+  },
+  "devDependencies": {
+    "@ionic/core": "^9.0.0",
+    "@pod-os/core": "^0.32.0",
+    "@pod-os/elements": "^0.43.0",
+    "@stencil/vitest": "^1.15.0",
+    "@types/jsonld": "^1.5.15",
+    "@types/node": "^22.10.5",
+    "happy-dom": "^20.11.6",
+    "typescript": "^5.7.2",
+    "undici": "^6.21.0",
+    "vite": "^6.0.0",
+    "vitest": "^4.1.11"
+  }
+}

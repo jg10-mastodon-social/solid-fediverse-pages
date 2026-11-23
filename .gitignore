@@ -1,0 +1,11 @@
+node_modules/
+*.log
+.DS_Store
+
+# Per-instance infrastructure state: site ids, resolved origins, generated keys.
+# 0600, never committed. Losing it means a re-apply regenerates secrets.
+infra/state/*.json
+!infra/state/.gitkeep
+
+# Scaffolded content repos are written outside this tree by default.
+/tmp/
