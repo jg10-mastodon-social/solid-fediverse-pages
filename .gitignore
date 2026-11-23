@@ -7,5 +7,9 @@ node_modules/
 infra/state/*.json
 !infra/state/.gitkeep
 
+# Local instance configuration, which may name ORCID credentials.
+infra/topology.local.toml
+infra/topology.*.local.toml
+
 # Scaffolded content repos are written outside this tree by default.
 /tmp/

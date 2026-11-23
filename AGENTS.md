@@ -1,0 +1,73 @@
+# solid-fediverse-pages
+
+Infrastructure and content starter for a Solid pod that publishes a website:
+an LDP over a Git repository (pages and Turtle on one origin), an ORCID-backed
+Solid-OIDC issuer, an ActivityPub actor per page, and a webhook receiver. Four
+Netlify projects, applied and destroyed by script. Content lives in its own
+repository.
+
+## Hard rules
+
+- **Deploy with the base directory, not the package directory.** Each project's
+  base is `sites/<key>`, so every vendored `netlify.toml` keeps its relative
+  paths (`publish = "public"`). Rewriting those paths to be repo-root relative
+  is the classic mistake here; the Netlify API field for the base is `base`
+  (`repo.base`), not `repo_path` — `repo_path` is the repository.
+- **`sites/` is a pinned snapshot.** Commits are recorded in
+  `sites/SOURCES.json`. The only local change is the dev-port set documented in
+  `sites/README.md`. Anything else is either an upstream contribution or a fork,
+  and should be visible as a diff against the recorded commit.
+- **Names are identities.** A WebID, an OIDC `iss` and an actor URI are bound to
+  their hostname. `subdomain` values in the topology are permanent for an
+  instance; renaming invalidates logins, ACLs and followers. Never let the tool
+  suffix a taken name — apply stops instead.
+- **`OWNER_WEBIDS` is the entire write model.** `solid-github-netlify` verifies
+  tokens from any issuer and gates writes on `writeWebIds.length > 0 && …`, so
+  an empty list means anyone with a Solid login can PUT. `apply` refuses to run
+  empty and `doctor` fails on it.
+- **Secrets live in `infra/state/<instance>.json`**, 0600 and git-ignored:
+  `JWKS` for idp and ap, `ACTOR_KEY_ENCRYPTION_KEY` for ap. They are generated
+  once and reused, so destroy → apply keeps identity. Never move them into the
+  repo.
+- **No direct pod writes.** Content changes go through the LDP (a `<page>-draft`
+  branch; merge publishes). Nothing here should `PUT` to a pod.
+
+## Commands
+
+```bash
+npm test                                            # TOML reader + plan derivation
+node infra/apply.mjs --dry-run --topology infra/topology.local.toml
+node infra/apply.mjs --topology infra/topology.local.toml [--skip-link] [--scaffold DIR]
+node infra/doctor.mjs --topology infra/topology.local.toml
+node infra/destroy.mjs --topology infra/topology.local.toml [--yes] [--purge-secrets]
+```
+
+`apply` is three passes — create unlinked, resolve origins and write env, link
+the repo and build — because one project's environment names another's origin.
+Keep that order.
+
+## Layout
+
+```
+starter/   content repo template: pages, Turtle, components, styles, webhook doc
+infra/     topology.toml, apply/destroy/doctor, lib/ (toml, plan, state, netlify)
+sites/     vendored services: ldp, idp, ap, hooks
+docs/      architecture.md, operate.md
+```
+
+## Deliberately absent
+
+- **No static site project.** The LDP serves HTML, Turtle and container
+  listings; one origin is what makes reads and writes agree. See
+  `docs/architecture.md` for why (`flowcoop.eu` is the reference behaviour).
+- **`hooks` is receiver-only.** It verifies DPoP, fetches the config document
+  and returns. No handler dispatch, no indexer, no subscription renewal.
+- **No custom-domain code.** Origins start on `*.netlify.app`; a later phase
+  registers zones and records, and must rewrite origins before an instance has
+  followers or ACLs.
+
+## Style
+
+Files authored here are MIT (`LICENSE`); vendored sites keep their own terms.
+Node 22.13+; no runtime dependencies beyond the pinned `netlify-cli`
+devDependency. Text output is lowercase, terse, and names the file it is about.
