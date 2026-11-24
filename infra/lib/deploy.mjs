@@ -118,6 +118,7 @@ async function deployViaProot({ project, site, token, log, install, buildOnly })
     `cd '${stage}'`,
     'set -a; . ./.env.deploy; set +a',
     'npm install --no-audit --no-fund',
+    'command -v netlify >/dev/null 2>&1 || echo "(no netlify in the container; using npx — install once with: npm i -g netlify-cli@27.20.1)"',
     'CLI="$(command -v netlify >/dev/null 2>&1 && echo netlify || echo "npx --yes --prefer-offline netlify-cli@27.20.1")"',
     `$CLI ${args}`,
   ].join(' && ');

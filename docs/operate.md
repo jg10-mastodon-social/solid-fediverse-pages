@@ -83,6 +83,15 @@ builds it inside the container with its own dependency tree.
 
 Two things make this work, both learned the hard way in an earlier session:
 
+- **One-time setup in the container**, so the build does not pay for it every
+  time:
+
+  ```bash
+  proot-distro login ubuntu -- bash -lc 'npm i -g netlify-cli@27.20.1'
+  ```
+
+  Without it the deploy falls back to `npx netlify-cli@27.20.1`, which works
+  but installs the whole CLI again on a cold cache.
 - **Deno must be global in the container.** The edge bundler's own cache is
   `~/.config/netlify/deno-cli`; when it populates that itself on arm64 it has
   fetched an `x86_64` binary. Ubuntu's `/usr/local/bin/deno` (2.9.8 satisfies the
