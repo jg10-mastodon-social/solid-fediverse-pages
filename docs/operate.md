@@ -79,10 +79,21 @@ cannot run the Android binaries in this checkout's `node_modules`.
 
 So `ap` carries `deploy_via = "proot"`. `apply` skips it unless
 `--include-proot`, and `deploy-one.mjs ap` stages a copy under `.deploy/ap` and
-builds it inside the container with its own dependency tree. Expect the first
-run to take a long time: it installs the project's dependencies and a Netlify
-CLI inside proot (hundreds of megabytes, cached afterwards). Earlier runs on
-this device exceeded fifteen minutes before finishing.
+builds it inside the container with its own dependency tree.
+
+Two things make this work, both learned the hard way in an earlier session:
+
+- **Deno must be global in the container.** The edge bundler's own cache is
+  `~/.config/netlify/deno-cli`; when it populates that itself on arm64 it has
+  fetched an `x86_64` binary. Ubuntu's `/usr/local/bin/deno` (2.9.8 satisfies the
+  required `^2.4.2`) is used instead once the bad cache directory is gone:
+  `rm -rf ~/.config/netlify/deno-cli`. Alternatively seed the cache with an
+  aarch64 `deno` plus a `version.txt` of `2.4.2`.
+- **The CLI must also be installed inside the container**, because its esbuild
+  is a native binary and this checkout carries Android ones. If `netlify` is not
+  on the container's PATH, the deploy falls back to `npx netlify-cli@27.20.1`,
+  which works but installs the whole CLI the first time — that is what makes a
+  first run take longer than fifteen minutes here.
 
 The other three — `ldp`, `idp`, `hooks` — build natively; `ldp` was measured at
 7.3 seconds including function bundling.
