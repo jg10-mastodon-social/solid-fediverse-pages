@@ -108,9 +108,9 @@ async function deployViaProot({ project, site, token, log, install, buildOnly })
     if (!install) return { ok: false, output: `${project.base} has no glibc node_modules (run without --no-install)` };
   }
 
-  // Prefer a Netlify CLI installed *inside* the container: its esbuild is
-  // glibc, which this checkout's Android binaries are not. Fall back to npx,
-  // which is what makes a first run slow (it installs the whole CLI).
+  // The container's global prefix is not on PATH, so resolve the CLI from
+  // `npm config get prefix` and run it with the container's node explicitly.
+  // Falling back to npx works but installs the whole CLI on a cold cache.
   const args = buildOnly
     ? 'build'
     : `deploy --prod --message 'apply ${new Date().toISOString()}'`;
@@ -118,8 +118,9 @@ async function deployViaProot({ project, site, token, log, install, buildOnly })
     `cd '${stage}'`,
     'set -a; . ./.env.deploy; set +a',
     'npm install --no-audit --no-fund',
-    'command -v netlify >/dev/null 2>&1 || echo "(no netlify in the container; using npx — install once with: npm i -g netlify-cli@27.20.1)"',
-    'CLI="$(command -v netlify >/dev/null 2>&1 && echo netlify || echo "npx --yes --prefer-offline netlify-cli@27.20.1")"',
+    'PREFIX="$(npm config get prefix 2>/dev/null)"',
+    'CLI_JS="$PREFIX/lib/node_modules/netlify-cli/bin/run.js"',
+    'if [ -f "$CLI_JS" ] && command -v node >/dev/null 2>&1; then CLI="node $CLI_JS"; else echo "(no netlify-cli in the container; using npx — install once with: npm i -g netlify-cli@27.20.1)"; CLI="npx --yes --prefer-offline netlify-cli@27.20.1"; fi',
     `$CLI ${args}`,
   ].join(' && ');
 

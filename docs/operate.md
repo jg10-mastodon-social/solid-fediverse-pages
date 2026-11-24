@@ -99,10 +99,16 @@ Two things make this work, both learned the hard way in an earlier session:
   `rm -rf ~/.config/netlify/deno-cli`. Alternatively seed the cache with an
   aarch64 `deno` plus a `version.txt` of `2.4.2`.
 - **The CLI must also be installed inside the container**, because its esbuild
-  is a native binary and this checkout carries Android ones. If `netlify` is not
-  on the container's PATH, the deploy falls back to `npx netlify-cli@27.20.1`,
-  which works but installs the whole CLI the first time — that is what makes a
-  first run take longer than fifteen minutes here.
+  is a native binary and this checkout carries Android ones. The container's
+  global prefix is not on PATH, so the deploy resolves the CLI from
+  `npm config get prefix` and runs it with the container's node. If it is
+  missing, the fallback is `npx netlify-cli@27.20.1`.
+
+Measured on this device: first build 873 s (installs the project's dependencies
+and the CLI is cold), warm build 118 s, and `.deploy/ap` settles at about 405 MB
+— it is a cache, so `rm -rf .deploy` reclaims it and costs one cold run to
+rebuild. The output includes `.netlify/edge-functions-dist`, which is the proof
+that Deno bundling actually happened.
 
 The other three — `ldp`, `idp`, `hooks` — build natively; `ldp` was measured at
 7.3 seconds including function bundling.
