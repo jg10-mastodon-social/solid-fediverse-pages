@@ -52,7 +52,7 @@ Three things cannot be automated, and the tool says so rather than pretending:
 
 ```bash
 npm install                     # pins netlify-cli
-cp infra/topology.toml infra/topology.local.toml   # edit names, repo, WebIDs
+npm run setup                   # prompts, checks owner WebIDs and ORCID creds
 netlify login                   # or export NETLIFY_AUTH_TOKEN
 
 node infra/apply.mjs --dry-run --topology infra/topology.local.toml

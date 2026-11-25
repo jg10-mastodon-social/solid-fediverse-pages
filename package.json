@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "node --test \"infra/test/*.test.mjs\"",
+    "setup": "node infra/setup.mjs",
     "plan": "node infra/apply.mjs --dry-run",
     "apply": "node infra/apply.mjs",
     "doctor": "node infra/doctor.mjs",

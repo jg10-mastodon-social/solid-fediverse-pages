@@ -37,6 +37,7 @@ repository.
 ```bash
 npm test                                            # TOML reader + plan derivation
 node infra/apply.mjs --dry-run --topology infra/topology.local.toml
+node infra/setup.mjs                                # interactive config + liveness
 node infra/apply.mjs --topology infra/topology.local.toml [--no-deploy] [--link-repo] [--scaffold DIR]
 node infra/deploy-one.mjs <idp|ldp|ap|hooks> [--build-only]
 node infra/doctor.mjs --topology infra/topology.local.toml

@@ -16,12 +16,35 @@
 
 ## The topology
 
-`infra/topology.toml` names an instance. Copy it before editing so the committed
-file stays a template:
+`infra/topology.toml` names an instance. Configure an instance interactively —
+the wizard checks what can be checked before anything is deployed:
 
 ```bash
-cp infra/topology.toml infra/topology.local.toml
+npm run setup                 # writes infra/topology.local.toml, 0600
+npm run setup -- --sandbox    # point the IdP at sandbox.orcid.org
 ```
+
+It prompts for the instance name, content repo, the four subdomains, the owner
+WebIDs and the ORCID client. Then:
+
+- **each owner WebID is fetched** and must resolve, serve RDF, and advertise a
+  `solid:oidcIssuer` whose discovery document answers. A failure is reported per
+  WebID and nothing is written unless you insist.
+- **the ORCID client pair is tested** by attempting a token exchange with a
+  deliberately invalid code: `invalid_client` means the id or secret is wrong,
+  `invalid_grant` means the client authenticated and only the code was refused.
+  That distinguishes good credentials from bad without a browser.
+- **the callback URL is printed** — `https://<idp>.netlify.app/orcid/cb` — since
+  it must match what was registered at ORCID.
+
+What it cannot do: **create the ORCID client**. Registration is a human consent
+step at <https://orcid.org/developer-tools> with no API behind it, so the id and
+secret are the one thing you must fetch yourself. Everything around them —
+computing the redirect URI, checking the pair, storing them 0600, and switching
+between production and sandbox — is automated.
+
+If you would rather edit by hand, copy `infra/topology.toml` and keep the
+comments; `--no-validate` writes values without fetching anything.
 
 | Field | Meaning |
 |---|---|
