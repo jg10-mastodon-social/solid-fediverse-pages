@@ -129,6 +129,28 @@ commits drafts, so a read-only token breaks on the first publish rather than at
 deploy time. `--check-github` with no token printed the instructions instead of
 failing obscurely.
 
+### Why the callback cannot be checked from a script
+
+ORCID compares the redirect URI only for a signed-in session, and nothing on the
+request path reveals the answer beforehand:
+
+- the authorize page is a single-page shell — 67,349 bytes, byte-identical for
+  the real client, a made-up client id, and a deliberately wrong redirect URI
+- the SPA's own `validateRedirectUri` endpoint answers 403 to anonymous POSTs on
+  orcid.org, and redirects to sign-in on the auth host
+- the token endpoint rejects a bogus code before it looks at `redirect_uri`, so
+  even a wrong pair of code and URI fails as `invalid_grant`
+
+So `--check-login` verifies our half — discovery, the issuer matching the origin,
+a JWKS with a signing key, and a live `/orcid/cb` route — and hands over the
+authorize URL. Opening it and signing in is the test: ORCID either returns to the
+callback or shows its own error.
+
+The fix is additive. ORCID clients accept **more than one redirect URI** ("Add
+another redirect URI" in Developer Tools), and matching is by host and path, so
+adding `https://<idp>.netlify.app/orcid/cb` leaves an existing registration
+working. There is no need to replace one with the other.
+
 ### ORCID instructions, in both flows
 
 Every path that can notice the credentials are missing prints the same block,
