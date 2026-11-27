@@ -15,14 +15,12 @@
 // { accountSlug, body }, updateSite takes { siteId, body: { repo } }, and the
 // repo payload uses `base` for the base directory.
 
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 
-const execFileAsync = promisify(execFile);
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const API = 'https://api.netlify.com/api/v1';
 
@@ -74,15 +72,17 @@ export class NetlifyClient {
     this.token = resolveToken();
   }
 
-  async cli(args, { input } = {}) {
+  // stdin is closed rather than piped: with no TTY, a CLI prompt would wait
+  // forever instead of failing, which is exactly how an unattended or
+  // agent-driven run hangs.
+  async cli(args) {
     if (this.dryRun) {
       this.log(`  [dry-run] netlify ${args.join(' ')}`);
       return '';
     }
-    try {
-      const { stdout } = await execFileAsync(localBin(), args, {
+    return new Promise((resolve, reject) => {
+      const child = spawn(localBin(), args, {
         cwd: repoRoot,
-        maxBuffer: 32 * 1024 * 1024,
         // The CLI does not read ~/.config/netlify/token for `api` calls unless it
         // is told to; passing it in the environment keeps one credential path for
         // both the CLI and the HTTP calls below.
@@ -90,16 +90,25 @@ export class NetlifyClient {
           ...process.env,
           ...(this.token ? { NETLIFY_AUTH_TOKEN: this.token } : {}),
         },
-        ...(input ? { input } : {}),
+        stdio: ['ignore', 'pipe', 'pipe'],
       });
-      return stdout;
-    } catch (error) {
-      const stderr = (error.stderr ?? '').trim();
-      const stdout = (error.stdout ?? '').trim();
-      throw new NetlifyError(
-        `netlify ${args.slice(0, 2).join(' ')} failed\n${stderr || stdout || error.message}`,
-      );
-    }
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk) => { stdout += chunk; });
+      child.stderr.on('data', (chunk) => { stderr += chunk; });
+      child.on('error', (error) => reject(new NetlifyError(error.message)));
+      child.on('close', (code) => {
+        if (code === 0) {
+          resolve(stdout);
+          return;
+        }
+        reject(
+          new NetlifyError(
+            `netlify ${args.slice(0, 2).join(' ')} failed\n${stderr.trim() || stdout.trim()}`,
+          ),
+        );
+      });
+    });
   }
 
   async api(method, params = {}) {
