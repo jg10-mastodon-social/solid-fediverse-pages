@@ -503,9 +503,13 @@ async function checkLoginOnly(options, parsed) {
     }
     if (go) {
       const opened = await openUrl(result.authorize);
-      console.log(opened.ok
-        ? `opened with ${opened.via}\n`
-        : `could not open a browser (${opened.reason}); the URL is above\n`);
+      if (opened.ok) {
+        console.log(`opened with ${opened.via}\n`);
+      } else {
+        console.log(`no launcher accepted it: ${opened.reason}`);
+        console.log('Termux is a background process, and Android refuses activity starts from one.');
+        console.log(`open the URL above by hand, or paste it into a browser on another machine.\n`);
+      }
     }
 
     if (deployed) {

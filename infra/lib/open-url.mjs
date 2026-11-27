@@ -2,8 +2,11 @@
 // then macOS, then a bare Android intent. Nothing here waits for the browser; the
 // point is only to save a copy and a paste.
 //
-// Injected `run` so a test can watch the fallback chain without launching
-// anything.
+// Every launcher is tried, not just the first that exists: a launcher can exist
+// and still be refused (Android blocks activity starts from a background
+// process, which is what Termux is), and the next one may still work.
+//
+// Injected `run` so a test can watch the chain without launching anything.
 
 const LAUNCHERS = [
   { cmd: 'termux-open-url', args: (url) => [url] },
@@ -17,18 +20,21 @@ export async function openUrl(url, { run } = {}) {
 
   const exec = run ?? (await import('node:child_process')).execFile;
 
+  const failures = [];
   for (const launcher of LAUNCHERS) {
     try {
       await new Promise((resolve, reject) => {
         exec(launcher.cmd, launcher.args(url), { stdio: 'ignore' }, (error) => (error ? reject(error) : resolve()));
       });
-      return { ok: true, via: launcher.cmd };
+      return { ok: true, via: launcher.cmd, failures };
     } catch (error) {
-      // Missing launcher: try the next one. A launcher that exists but failed is
-      // worth reporting rather than silently escalating.
-      if (!/ENOENT|not found/i.test(error.message)) return { ok: false, via: launcher.cmd, reason: error.message };
+      failures.push({ via: launcher.cmd, reason: error.message.replace(/\s+/g, ' ').trim() });
     }
   }
 
-  return { ok: false, reason: 'no launcher found (tried termux-open-url, xdg-open, open, am)' };
+  return {
+    ok: false,
+    reason: failures.at(-1)?.reason ?? 'no launcher available',
+    failures,
+  };
 }
