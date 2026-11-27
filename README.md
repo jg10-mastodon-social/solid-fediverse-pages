@@ -50,13 +50,13 @@ Three things cannot be automated, and the tool says so rather than pretending:
   by `apply --dry-run` whenever the pair is missing.
 - **A GitHub token for the LDP.** It reads the content repo and commits drafts
   through the API, so `GITHUB_TOKEN` is required even for a public repo — and
-  drafts are branches, so keep the repo private. Fine-grained,
+  drafts are branches, so a public repo publishes drafts before you merge. Fine-grained,
   `Contents: read and write` on that one repo (`setup` prints a prefilled link),
 then confirm it with
   `node infra/setup.mjs --check-github`.
 - **The first push of the content repo.** `apply --scaffold <dir>` writes the
   pages and makes the initial local commit; creating the GitHub repo and pushing
-  it is `gh repo create … --private --push`, which is visible to other people and
+  it is `gh repo create … --public --push`, which is visible to other people and
   so is not automatic.
 
 ## Quick start
@@ -75,7 +75,7 @@ node infra/apply.mjs --topology infra/topology.local.toml \
 # locally with the CLI. --no-deploy stops after configuration.
 cd ../water-futures-content && git init -b main && git add -A \
   && git commit -m "instance content" \
-  && gh repo create <owner>/<repo> --private --source=. --push
+  && gh repo create <owner>/<repo> --public --source=. --push
 cd - && node infra/apply.mjs --topology infra/topology.local.toml
 
 node infra/doctor.mjs --topology infra/topology.local.toml

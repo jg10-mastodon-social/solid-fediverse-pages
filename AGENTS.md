@@ -31,8 +31,9 @@ repository.
   act until that IdP is listed. `setup --status` reports the mismatch.
 - **The LDP is authenticated, not anonymous.** It reads and commits through the
   GitHub API with `GITHUB_TOKEN` (contents: read and write), so a token is
-  required even for a public repo — and drafts are branches, so keep the content
-  repo private. `apply` refuses to run when it resolves empty.
+  required even for a public repo. Drafts are branches, so a public content repo
+  publishes `<page>-draft` branches; the LDP's reads still go through the token.
+  `apply` refuses to run when it resolves empty.
 - **Secrets live in `infra/state/<instance>.json`**, 0600 and git-ignored:
   `JWKS` for idp and ap, `ACTOR_KEY_ENCRYPTION_KEY` for ap. They are generated
   once and reused, so destroy → apply keeps identity. Never move them into the

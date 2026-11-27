@@ -86,7 +86,7 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
       todo(
         'repo on github',
         `${instance.content_repo} does not exist`,
-        `gh repo create ${instance.content_repo} --private   (the token can only be scoped to an existing repo)`,
+        `gh repo create ${instance.content_repo} --public   (the token can only be scoped to an existing repo)`,
       );
     }
   }
@@ -161,7 +161,7 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
   } else if (github.ok) {
     good('github token', `${github.repo} ${github.reason}`);
   } else if (github.missingRepo) {
-    add('bad', 'github token', github.reason, `gh repo create ${instance.content_repo} --private`);
+    add('bad', 'github token', github.reason, `gh repo create ${instance.content_repo} --public`);
   } else {
     add('bad', 'github token', github.reason, 'node infra/setup.mjs --check-github');
   }

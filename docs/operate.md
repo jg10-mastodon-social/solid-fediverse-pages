@@ -107,8 +107,8 @@ convenient handover: nobody types a secret into a command line or a chat, and
 `GITHUB_TOKEN` is not optional. The LDP reads the content repo and commits drafts
 through the GitHub API, so it needs a token even when the repo is public; and
 because drafts live on `<page>-draft` branches, a public repo would make
-unpublished pages readable. Give it a fine-grained token with `Contents: read
-and write` on the content repo, and keep that repo private.
+unpublished pages readable. Give it a fine-grained token with `Contents: read and
+write` on the content repo.
 
 Create the content repo before the token, not after. A fine-grained token is
 scoped to repositories that already exist, so the picker is empty for a repo that
@@ -315,14 +315,18 @@ people:
 ```bash
 cd ../wf-content
 git init -b main && git add -A && git commit -m "instance content"
-gh repo create <owner>/<name> --private --source=. --push
+gh repo create <owner>/<name> --public --source=. --push
 ```
 
-The content repository is private. The LDP's read path is authenticated — it
-calls the GitHub API with `GITHUB_TOKEN` for every read and every commit — and
-drafts are `<page>-draft` branches, so a public repo would publish unfinished
-pages alongside finished ones. Public *reads* of the published site come from the
-LDP's own origin, not from GitHub.
+The content repository is public. The LDP's read path is still authenticated — it
+calls the GitHub API with `GITHUB_TOKEN` for every read and every commit — so
+public visibility is a choice about the repository, not something the pod needs.
+
+The consequence is worth stating once: drafts are `<page>-draft` branches, so a
+public repository shows unpublished pages to anyone who looks at the branches. If
+that matters, keep the content repo private; nothing else changes, because the
+token reads it either way. Readers of the published site come to the LDP's origin,
+never to GitHub.
 
 ## Doctor
 

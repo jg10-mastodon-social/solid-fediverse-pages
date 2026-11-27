@@ -52,7 +52,7 @@ test('a missing repo stops before the token, and says why', async () => {
 
   const repo = item(result, 'repo on github');
   assert.equal(repo.state, 'todo');
-  assert.match(repo.fix, /gh repo create owner\/content --private/);
+  assert.match(repo.fix, /gh repo create owner\/content --public/);
   assert.match(repo.fix, /only be scoped to an existing repo/);
   assert.match(item(result, 'github token').fix, /create the repo first/);
 });

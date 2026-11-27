@@ -72,7 +72,8 @@ ORCID_CLIENT_SECRET=
 # --- GitHub ------------------------------------------------------------------
 # The LDP reads the content repo and commits drafts through the GitHub API, so it
 # needs a token even when the repo is public: reads are authenticated and the
-# draft branches would otherwise be world-readable. A fine-grained token with
+# draft branches are world-readable in a public repo, which is the usual choice.
+# A fine-grained token with
 # "Contents: read and write" on the content repo only is enough.
 ${tokenLink ? `# Create it here (name, expiry and permission prefilled):\n# ${tokenLink}` : '# Create one at https://github.com/settings/personal-access-tokens/new'}
 GITHUB_TOKEN=
