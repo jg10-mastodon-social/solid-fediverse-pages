@@ -43,8 +43,11 @@ Three things cannot be automated, and the tool says so rather than pretending:
   reads it from any project that already links a repo. The content repository is
   never linked either way: the LDP reads GitHub at runtime, which is why
   `flowcoop.eu` works with no repo-linked project.
-- **The ORCID OAuth client.** Register it at orcid.org and put the id/secret in
-  the topology (the secret may be `env:ORCID_CLIENT_SECRET`).
+- **The ORCID OAuth client.** Register it at <https://orcid.org/developer-tools>
+  with the redirect URI that `setup` prints, then put the pair in the
+  environment or in `infra/orcid.local.env` (`setup --form` writes the file,
+  `setup --check-orcid` verifies it). The instructions are printed by setup and
+  by `apply --dry-run` whenever the pair is missing.
 - **The first push of the content repo.** `apply --scaffold <dir>` writes the
   pages; creating the GitHub repo and pushing is `gh repo create … --push`.
 
@@ -53,6 +56,7 @@ Three things cannot be automated, and the tool says so rather than pretending:
 ```bash
 npm install                     # pins netlify-cli
 npm run setup                   # prompts, checks owner WebIDs and ORCID creds
+npm run setup -- --form         # or write infra/orcid.local.env to fill in by hand
 netlify login                   # or export NETLIFY_AUTH_TOKEN
 
 node infra/apply.mjs --dry-run --topology infra/topology.local.toml

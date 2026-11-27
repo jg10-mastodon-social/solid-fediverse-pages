@@ -41,29 +41,43 @@ What it cannot do: **create the ORCID client**. Registration is a human consent
 step at <https://orcid.org/developer-tools> with no API behind it, so the id and
 secret are the one thing you must fetch yourself. Everything around them —
 computing the redirect URI, checking the pair, storing them 0600, and switching
-between production and sandbox — is automated.
+between production and sandbox — is automated. If you are driving this from an
+agent, `setup.mjs --form` writes the file to fill in and
+`setup.mjs --check-orcid` verifies it afterwards.
 
 If you would rather edit by hand, copy `infra/topology.toml` and keep the
 comments; `--no-validate` writes values without fetching anything.
 
 ### Without prompts
 
-The wizard needs a terminal, but nothing it does is terminal-bound. Scripts and
-agents configure the same file with `--set`, which applies the value (JSON when
-it parses, so arrays work), runs the same checks, and refuses to write on a
-failure with exit 1:
+The wizard needs a terminal, but nothing it does is terminal-bound. Three
+non-interactive modes, all writing the same file and running the same checks:
 
 ```bash
-node infra/setup.mjs --topology infra/topology.local.toml \
-  --set 'instance.name=water-futures' \
-  --set 'instance.owner_webids=["https://id.example/profile/0000#me"]' \
-  --set idp.orcid_client_id=APP-1234567890
+# values on the command line (not for secrets — argv is visible in ps)
+node infra/setup.mjs --set 'instance.owner_webids=["https://id.example/profile/0000#me"]'
+
+# values on stdin, one section.key=value per line — keeps a secret out of ps
+printf 'idp.orcid_client_secret=%s\n' "$ORCID_CLIENT_SECRET" | node infra/setup.mjs --set-stdin
+
+# write a credentials file for a human to fill in, and check it
+node infra/setup.mjs --form
+node infra/setup.mjs --check-orcid     # exit 1 if missing or rejected
 ```
 
-Leave the secret as `env:ORCID_CLIENT_SECRET` rather than passing it to `--set`:
-command-line arguments are visible in `ps` on this device, the validation report
-will say it was taken from the environment and not checked, and `apply` resolves
-it at build time.
+`--form` writes `infra/orcid.local.env` (0600, git-ignored) with the redirect URI
+in a comment and the two values empty. That is the convenient handover: nobody
+types a secret into a command line or a chat, and `apply` reads the file
+automatically — an export still wins if both are present.
+
+### ORCID instructions, in both flows
+
+Every path that can notice the credentials are missing prints the same block,
+computed for the instance: the developer-tools URL, the exact redirect URI to
+register, the scope, and where the values go. Interactive setup prints it before
+prompting; `--set`, `--check-orcid` and `apply --dry-run` print it when the two
+variables are absent. There is one copy of that text, in
+`infra/lib/orcid.mjs`.
 
 | Field | Meaning |
 |---|---|

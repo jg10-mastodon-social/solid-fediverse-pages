@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Interactive configuration, with the checks that stop a typo becoming a
-// deployment.
+// Configure an instance, and check what can be checked before deploying.
 //
-// Three things it can verify without deploying anything:
-//   - a WebID is a URL that resolves, serves RDF, and advertises an issuer
-//     whose discovery document answers;
-//   - an ORCID client id/secret pair is accepted by ORCID (by attempting a
-//     token exchange with a deliberately invalid code);
-//   - ORCID itself is reachable from this device.
+// Four ways in, all writing the same local file:
+//   (no flags)     interactive prompts, with the ORCID instructions printed first
+//   --set k=v      non-interactive, values on the command line
+//   --set-stdin    non-interactive, values on stdin (keeps secrets out of ps)
+//   --form         write infra/orcid.local.env for you to fill in by hand
 //
-// It edits infra/topology.local.toml in place, preserving the comments that
-// explain each field. The ORCID secret is read without echo and never printed.
+// Checks: owner WebIDs must resolve, serve RDF and advertise an issuer whose
+// discovery answers; an ORCID client pair is tested against the real token
+// endpoint. Neither is possible for the ORCID client to be *created* here — that
+// is a human consent form — so the instructions name the exact redirect URI.
 
 import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -19,6 +19,14 @@ import { createInterface } from 'node:readline/promises';
 import { parseToml } from './lib/toml.mjs';
 import { setTomlValue } from './lib/topology-edit.mjs';
 import { checkOrcidClient, checkOrcidReachable, checkWebId } from './lib/liveness.mjs';
+import {
+  ORCID_ENV_PATH,
+  envFileTemplate,
+  instructions,
+  loadOrcidEnv,
+  missingOrcid,
+  redirectUriFor,
+} from './lib/orcid.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -28,7 +36,11 @@ function parseArgs(argv) {
     from: join(here, 'topology.toml'),
     sandbox: false,
     noValidate: false,
+    force: false,
     sets: [],
+    setFromStdin: false,
+    form: false,
+    checkOrcid: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     switch (argv[i]) {
@@ -36,25 +48,39 @@ function parseArgs(argv) {
       case '--from': options.from = argv[++i]; break;
       case '--sandbox': options.sandbox = true; break;
       case '--no-validate': options.noValidate = true; break;
+      case '--force': options.force = true; break;
       case '--set': options.sets.push(argv[++i]); break;
+      case '--set-stdin': options.setFromStdin = true; break;
+      case '--form': options.form = true; break;
+      case '--check-orcid': options.checkOrcid = true; break;
       case '-h':
       case '--help':
-        console.log(`Usage: node infra/setup.mjs [--topology FILE] [--from FILE] [--sandbox] [--no-validate]
+        console.log(`Usage: node infra/setup.mjs [--topology FILE] [--from FILE] [--sandbox]
        node infra/setup.mjs --set section.key=value [...] [--no-validate]
+       node infra/setup.mjs --set-stdin [--no-validate]
+       node infra/setup.mjs --form [--force]
+       node infra/setup.mjs --check-orcid
 
-Interactive by default: prompts for each field, checks owner WebIDs and the
-ORCID client, and writes the local topology 0600.
+Interactive by default: prompts for each field, prints the ORCID instructions
+with this instance's redirect URI, checks owner WebIDs and the ORCID client, and
+writes the local topology 0600.
 
-Non-interactive with --set, so scripts and agents can drive it. Values are
-strings unless they parse as JSON, which is how you set an array:
+--set applies section.key=value. Values are strings unless they parse as JSON,
+which is how you set an array:
 
   --set instance.owner_webids='["https://id.example/profile/1#me"]'
 
-Do not pass a secret on the command line (it is visible in ps); leave the
-topology pointing at env:ORCID_CLIENT_SECRET instead.
+--set-stdin reads the same assignments from stdin, one per line, so a secret can
+be supplied without appearing in the process list:
 
-  --sandbox      point the IdP at sandbox.orcid.org
-  --no-validate  write values without fetching anything`);
+  printf 'idp.orcid_client_secret=%s\\n' "$SECRET" | node infra/setup.mjs --set-stdin
+
+--form writes infra/orcid.local.env (0600, git-ignored) with the redirect URI in
+a comment and two empty values, for a human to fill in. apply reads it
+automatically, so nothing has to be exported or typed again.
+
+--check-orcid validates the pair currently visible to the environment or that
+file, and exits 1 if it is missing or rejected.`);
         process.exit(0);
         break;
       default: throw new Error(`unknown argument ${argv[i]}`);
@@ -125,6 +151,21 @@ function loadTopology(path, template) {
   return { text, parsed: parseToml(text) };
 }
 
+function readStdin() {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (chunk) => { data += chunk; });
+    process.stdin.on('end', () => resolve(data));
+    process.stdin.on('error', reject);
+  });
+}
+
+function logInstructions(parsed, sandbox, missing) {
+  const redirectUri = redirectUriFor(parsed.idp?.subdomain ?? '<idp subdomain>');
+  for (const line of instructions({ redirectUri, sandbox, missing })) console.log(line);
+}
+
 async function validateWebIds(webids) {
   const results = [];
   for (const webid of webids) {
@@ -136,11 +177,49 @@ async function validateWebIds(webids) {
   return results;
 }
 
-async function applySets(options, orcidIssuer) {
+async function writeForm(options, parsed) {
+  const redirectUri = redirectUriFor(parsed.idp?.subdomain ?? '<idp subdomain>');
+  if (existsSync(ORCID_ENV_PATH) && !options.force) {
+    console.log(`${ORCID_ENV_PATH} already exists (use --force to overwrite)`);
+  } else {
+    writeFileSync(
+      ORCID_ENV_PATH,
+      envFileTemplate({ redirectUri, sandbox: options.sandbox }),
+      { mode: 0o600 },
+    );
+    chmodSync(ORCID_ENV_PATH, 0o600);
+    console.log(`wrote ${ORCID_ENV_PATH} (0600)`);
+  }
+  console.log(`\nredirect URI: ${redirectUri}`);
+  console.log('fill in the two values, then:');
+  console.log('  node infra/setup.mjs --check-orcid');
+  console.log('  node infra/apply.mjs --topology infra/topology.local.toml');
+}
+
+async function checkOrcidOnly(options, parsed) {
+  const { applied } = loadOrcidEnv();
+  if (applied.length > 0) console.log(`read ${applied.join(', ')} from ${ORCID_ENV_PATH}`);
+  const missing = missingOrcid();
+  if (missing.length > 0) {
+    logInstructions(parsed, options.sandbox, missing);
+    process.exit(1);
+  }
+
+  const issuer = options.sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
+  const result = await checkOrcidClient({
+    clientId: process.env.ORCID_CLIENT_ID,
+    clientSecret: process.env.ORCID_CLIENT_SECRET,
+    issuer,
+  });
+  console.log(`ORCID client ${process.env.ORCID_CLIENT_ID}: ${result.ok ? 'ok' : 'FAILED'} — ${result.reason}`);
+  if (!result.ok) process.exit(1);
+}
+
+async function applySets(options, parsed, assignments) {
   const { text } = loadTopology(options.target, options.from);
   let next = text;
 
-  for (const assignment of options.sets) {
+  for (const assignment of assignments) {
     const eq = assignment.indexOf('=');
     if (eq < 0) throw new Error(`--set wants section.key=value, got ${assignment}`);
     const [section, key, ...rest] = assignment.slice(0, eq).trim().split('.');
@@ -156,10 +235,10 @@ async function applySets(options, orcidIssuer) {
     next = setTomlValue(next, section, key, value);
   }
 
-  const parsed = parseToml(next);
-  const webids = parsed.instance?.owner_webids ?? [];
-  const rawId = parsed.idp?.orcid_client_id ?? '';
-  const rawSecret = parsed.idp?.orcid_client_secret ?? '';
+  const updated = parseToml(next);
+  const webids = updated.instance?.owner_webids ?? [];
+  const rawId = updated.idp?.orcid_client_id ?? '';
+  const rawSecret = updated.idp?.orcid_client_secret ?? '';
   const idFromEnv = rawId.startsWith('env:');
   const secretFromEnv = rawSecret.startsWith('env:');
   const clientId = idFromEnv ? '' : rawId;
@@ -184,7 +263,8 @@ async function applySets(options, orcidIssuer) {
     if (idFromEnv) {
       console.log(`ORCID client: id comes from ${rawId.slice(4)}, not checked here`);
     } else if (clientId && clientSecret) {
-      const client = await checkOrcidClient({ clientId, clientSecret, issuer: orcidIssuer });
+      const issuer = options.sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
+      const client = await checkOrcidClient({ clientId, clientSecret, issuer });
       console.log(`ORCID client ${clientId}: ${client.ok ? 'ok' : 'FAILED'} — ${client.reason}`);
       if (!client.ok) failed = true;
     } else if (clientId) {
@@ -200,29 +280,27 @@ async function applySets(options, orcidIssuer) {
   writeFileSync(options.target, next, { mode: 0o600 });
   chmodSync(options.target, 0o600);
   console.log(`wrote ${options.target}`);
+
+  if (!idFromEnv && !clientId) {
+    console.log('');
+    logInstructions(updated, options.sandbox, missingOrcid());
+    console.log('\nThen: node infra/setup.mjs --form, or --set-stdin with the values.');
+  }
+
   console.log(`next:\n  node infra/apply.mjs --dry-run --topology ${options.target}\n  node infra/apply.mjs --topology ${options.target}`);
 }
 
-async function main() {
-  const options = parseArgs(process.argv.slice(2));
-  const orcidIssuer = options.sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
-
-  if (options.sets.length > 0) {
-    await applySets(options, orcidIssuer);
-    return;
-  }
-
-  if (!process.stdin.isTTY) {
-    throw new Error('this is interactive: run it in a terminal, or pass --set to configure without prompts');
-  }
-
+async function interactive(options, parsed, text) {
+  const redirectUri = redirectUriFor(parsed.idp?.subdomain ?? '<idp subdomain>');
   console.log('Netlify liveness preflight\n');
-  const reachable = await checkOrcidReachable({ issuer: orcidIssuer });
-  console.log(`ORCID (${orcidIssuer}): ${reachable.ok ? `reachable (HTTP ${reachable.status})` : `UNREACHABLE — ${reachable.reason}`}`);
-  console.log('Registering a client needs a human at https://orcid.org/developer-tools;');
-  console.log('this wizard checks the pair and the callback URL, it cannot create one.\n');
 
-  const { text, parsed } = loadTopology(options.target, options.from);
+  const issuer = options.sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
+  const reachable = await checkOrcidReachable({ issuer });
+  console.log(`ORCID (${issuer}): ${reachable.ok ? `reachable (HTTP ${reachable.status})` : `UNREACHABLE — ${reachable.reason}`}\n`);
+
+  logInstructions(parsed, options.sandbox, missingOrcid());
+  console.log('');
+
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   let next = text;
 
@@ -240,25 +318,16 @@ async function main() {
       next = setTomlValue(next, key, 'subdomain', value);
     }
 
-    // The callback is fixed by the deployed IdP, so show it before asking for
-    // credentials: it is the value ORCID's registration form wants.
-    const idpSubdomain = parseToml(next).idp.subdomain;
-    console.log(`\nORCID redirect URI to register: https://${idpSubdomain}.netlify.app/orcid/cb`);
-
-    const clientId = await ask(rl, 'ORCID client id', (parsed.idp?.orcid_client_id ?? '').replace(/^env:/, ''));
-    const secretLabel = (parsed.idp?.orcid_client_secret ?? '').startsWith('env:')
-      ? `read from ${parsed.idp.orcid_client_secret.slice(4)}`
-      : 'leave blank to keep the current value';
-    const typedSecret = await askHidden(rl, `ORCID client secret (${secretLabel}): `);
+    const currentId = (parsed.idp?.orcid_client_id ?? '').startsWith('env:')
+      ? ''
+      : parsed.idp?.orcid_client_id ?? '';
+    const clientId = await ask(rl, 'ORCID client id (blank to use the environment or file)', currentId);
+    const typedSecret = await askHidden(rl, 'ORCID client secret (blank to keep using the environment or file): ');
 
     if (clientId) next = setTomlValue(next, 'idp', 'orcid_client_id', clientId);
     if (typedSecret) next = setTomlValue(next, 'idp', 'orcid_client_secret', typedSecret);
 
-    const webidsAnswer = await ask(
-      rl,
-      'Owner WebIDs, comma separated',
-      (instance.owner_webids ?? []).join(', '),
-    );
+    const webidsAnswer = await ask(rl, 'Owner WebIDs, comma separated', (instance.owner_webids ?? []).join(', '));
     const webids = webidsAnswer.split(/[,\s]+/).map((item) => item.trim()).filter(Boolean);
     next = setTomlValue(next, 'instance', 'owner_webids', webids);
 
@@ -268,9 +337,8 @@ async function main() {
       } else {
         console.log('\nWebID liveness');
         const results = await validateWebIds(webids);
-        const failed = results.filter((item) => !item.ok);
-        if (failed.length > 0) {
-          const keep = await ask(rl, `${failed.length} WebID(s) failed; keep them anyway? (yes/no)`, 'no');
+        if (results.some((item) => !item.ok)) {
+          const keep = await ask(rl, 'some WebIDs failed; keep them anyway? (yes/no)', 'no');
           if (!/^y/i.test(keep)) {
             console.log('not writing. Re-run with corrected WebIDs.');
             return;
@@ -278,9 +346,11 @@ async function main() {
         }
       }
 
-      if (clientId && typedSecret) {
+      const effectiveId = typedSecret ? clientId : (process.env.ORCID_CLIENT_ID ?? clientId);
+      const effectiveSecret = typedSecret || process.env.ORCID_CLIENT_SECRET;
+      if (effectiveId && effectiveSecret) {
         console.log('\nORCID client');
-        const client = await checkOrcidClient({ clientId, clientSecret: typedSecret, issuer: orcidIssuer });
+        const client = await checkOrcidClient({ clientId: effectiveId, clientSecret: effectiveSecret, issuer });
         console.log(`  ${client.ok ? 'ok' : 'FAILED'} — ${client.reason}`);
         if (!client.ok) {
           const keep = await ask(rl, 'keep these credentials anyway? (yes/no)', 'no');
@@ -292,12 +362,61 @@ async function main() {
     writeFileSync(options.target, next, { mode: 0o600 });
     chmodSync(options.target, 0o600);
     console.log(`\nwrote ${options.target}`);
+    if (!effectiveOrcid(next)) {
+      console.log('\nORCID is not set yet: node infra/setup.mjs --form writes a file to fill in.');
+    }
     console.log('next:');
     console.log(`  node infra/apply.mjs --dry-run --topology ${options.target}`);
     console.log(`  node infra/apply.mjs --topology ${options.target}`);
   } finally {
     rl.close();
   }
+}
+
+function effectiveOrcid(text) {
+  const parsed = parseToml(text);
+  const id = parsed.idp?.orcid_client_id ?? '';
+  const secret = parsed.idp?.orcid_client_secret ?? '';
+  const resolvedId = id.startsWith('env:') ? process.env[id.slice(4)] : id;
+  const resolvedSecret = secret.startsWith('env:') ? process.env[secret.slice(4)] : secret;
+  return Boolean(resolvedId && resolvedSecret);
+}
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+  loadOrcidEnv();
+
+  const { text, parsed } = loadTopology(options.target, options.from);
+
+  if (options.form) {
+    await writeForm(options, parsed);
+    return;
+  }
+
+  if (options.checkOrcid) {
+    await checkOrcidOnly(options, parsed);
+    return;
+  }
+
+  if (options.setFromStdin) {
+    const assignments = (await readStdin())
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'));
+    await applySets(options, parsed, assignments);
+    return;
+  }
+
+  if (options.sets.length > 0) {
+    await applySets(options, parsed, options.sets);
+    return;
+  }
+
+  if (!process.stdin.isTTY) {
+    throw new Error('this is interactive: run it in a terminal, or use --set, --set-stdin, --form or --check-orcid');
+  }
+
+  await interactive(options, parsed, text);
 }
 
 main().catch((error) => {

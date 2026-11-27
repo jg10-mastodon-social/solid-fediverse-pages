@@ -22,6 +22,7 @@ import { buildPlan, planProblems, predictedUrls } from './lib/plan.mjs';
 import { ensureSecrets, loadState, saveState } from './lib/state.mjs';
 import { NetlifyClient, NetlifyError, repoRoot, netlifyBin } from './lib/netlify.mjs';
 import { deployProject } from './lib/deploy.mjs';
+import { instructions, loadOrcidEnv, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -187,6 +188,7 @@ function scaffold(target, topology, urls, { force }) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  loadOrcidEnv();
   const topology = applyOverrides(loadTopology(options.topology), options);
   const { instance } = topology;
 
@@ -211,6 +213,16 @@ async function main() {
     if (problems.length > 0) {
       console.log('\nwould stop because:');
       for (const problem of problems) console.log(`  ! ${problem}`);
+      const orcidMissing = problems.some((problem) => /ORCID_/.test(problem));
+      if (orcidMissing) {
+        console.log('');
+        for (const line of instructions({
+          redirectUri: redirectUriFor(topology.idp.subdomain),
+          missing: missingOrcid(),
+        })) {
+          console.log(`  ${line}`);
+        }
+      }
     }
     if (options.scaffold) {
       const result = scaffold(options.scaffold, topology, urls, { force: options.force });
