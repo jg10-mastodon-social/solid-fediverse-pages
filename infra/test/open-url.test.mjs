@@ -139,3 +139,34 @@ test('detectPlatform reads Termux from the environment, not the host name', () =
   assert.equal(detectPlatform({}, 'linux'), 'linux');
   assert.equal(detectPlatform({}, 'darwin'), 'darwin');
 });
+
+test('the "already top-most" warning counts as delivered, not refused', async () => {
+  const run = (cmd, args, options, callback) => {
+    const script = args.join(' ');
+    if (script.includes('resolve-activity')) {
+      setImmediate(() => callback(null, 'priority=0 isDefault=true\ncom.vivaldi.browser/com.google.android.apps.chrome.IntentDispatcher\n', ''));
+      return;
+    }
+    setImmediate(() => callback(
+      null,
+      'Starting: Intent { act=android.intent.action.VIEW }\nWarning: Activity not started, intent has been delivered to currently running top-most instance.\n',
+      '',
+    ));
+  };
+  const result = await openUrl('https://example.org/', { run, platform: 'termux', dir: '/nonexistent' });
+  assert.equal(result.ok, true);
+  assert.equal(result.via, 'rish');
+});
+
+test('a resolve with no handler is named, and falls back to a file in the given dir', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sfp-open-'));
+  const run = (cmd, args, options, callback) => {
+    setImmediate(() => callback(null, 'No activity found to handle Intent\n', ''));
+  };
+  const result = await openUrl('https://example.org/', { run, platform: 'termux', dir });
+  assert.equal(result.ok, true);
+  assert.equal(result.via, 'file');
+  assert.match(result.reason, /wrote/);
+  assert.ok(result.path.startsWith(dir), result.path);
+  assert.deepEqual(result.failures.map((f) => f.via), ['rish']);
+});

@@ -31,6 +31,10 @@ import { join } from 'node:path';
 
 const INTENT_ACTION = 'android.intent.action.VIEW';
 const REFUSED = /activity not started|no activity found|error:/iu;
+// The one "Activity not started" that means the opposite: when the browser already
+// holds the top activity, am prints "intent has been delivered to currently
+// running top-most instance" — delivered is delivered.
+const DELIVERED = /intent has been delivered/iu;
 const ACCEPTED = /starting: intent/iu;
 
 export function detectPlatform(env = process.env, platform = process.platform) {
@@ -80,7 +84,7 @@ async function openWithRish(exec, url, failures) {
   const startArgs = ['-c', `am start -a ${INTENT_ACTION} -d ${quote(url)}`];
   const started = await execText(exec, 'rish', startArgs);
   const startedText = `${started.stdout}\n${started.stderr}`;
-  if (started.error || !ACCEPTED.test(startedText) || REFUSED.test(startedText)) {
+  if (started.error || !ACCEPTED.test(startedText) || (REFUSED.test(startedText) && !DELIVERED.test(startedText))) {
     failures.push({
       via: 'rish',
       reason: oneLine(started.error?.message ?? startedText) || 'am start did not confirm the intent',
