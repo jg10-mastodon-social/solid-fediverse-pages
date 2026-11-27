@@ -12,6 +12,7 @@ import { loadState } from './state.mjs';
 import { checkOrcidClient, checkWebId } from './liveness.mjs';
 import { normalizeIssuer, trustedIssuers } from './issuers.mjs';
 import { checkGithubRepo } from './github-token.mjs';
+import { checkLogin } from './login-check.mjs';
 import { missingOrcid } from './orcid.mjs';
 import { NetlifyClient } from './netlify.mjs';
 
@@ -192,6 +193,21 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
 
   if (idp.ok) good('idp', `${urls.idp} answers discovery`);
   else todo('idp', `no discovery document (${describe(idp)})`, 'node infra/deploy-one.mjs idp');
+
+  // The login is only checkable once the IdP is up; before that the item would be
+  // a permanent unfinished line that no command could clear.
+  if (idp.ok) {
+    const login = await checkLogin(
+      {
+        idpUrl: urls.idp,
+        clientId: process.env.ORCID_CLIENT_ID ?? '',
+        redirectUri: `${urls.idp}/orcid/cb`,
+      },
+      { fetchImpl },
+    );
+    if (login.ok) good('login', 'chain verified — node infra/setup.mjs --check-login to sign in');
+    else todo('login', login.problems.join('; '), 'node infra/setup.mjs --check-login');
+  }
 
   // 401 is the correct answer for a protected pod: it is running and asking for
   // a token, which is exactly what it should do.

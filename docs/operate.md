@@ -153,19 +153,25 @@ invalid_request: - Missing parameter: redirect_uri
 'https://<idp>.netlify.app/orcid/cb' does not match for registered client 'APP-…'
 ```
 
-That message is the test passing: ORCID compared the URI and said no. Add the URI
-(Developer Tools → edit the client → "Add another redirect URI") and re-run
-`--check-login`; the next sign-in should land on the callback instead.
+That message means ORCID compared the URI and said no. Add the URI (Developer
+Tools → edit the client → "Add another redirect URI") and the next sign-in
+returns to the callback instead.
 
-So `--check-login` verifies our half — discovery, the issuer matching the origin,
-a JWKS with a signing key, and a live `/orcid/cb` route — and then offers to open
-the authorize URL in a browser (`--open` skips the question, for agents). Signing
-in is the test: ORCID either returns to the callback or shows its own error.
+The registration can be probed before anything is deployed — the redirect itself
+is the answer, and a 404 at the other end is expected. But that is a probe of
+ORCID's form, not a login test for this code: it exercises none of the callback.
+So `--check-login` is **deferred until the IdP exists**, and says so:
 
-That test works **before** anything is deployed, which is the useful part. Before
-`apply`, the callback is a 404 and that is fine: what ORCID decides is whether to
-send the browser there at all, so the answer arrives without a single Netlify
-project existing.
+```
+deferred: the IdP is not deployed yet (no state for water-futures).
+what can be checked now is ORCID's half: node infra/setup.mjs --check-orcid
+```
+
+Once deployed, it verifies our half — discovery, the issuer matching the origin, a
+JWKS with a signing key, a live `/orcid/cb` route — and offers to open the
+authorize URL (`--open` skips the question, for agents). Signing in is then a real
+test: ORCID returns to the callback, the IdP exchanges the code, and the page shows
+the WebID it minted.
 
 The fix is additive. ORCID clients accept **more than one redirect URI** ("Add
 another redirect URI" in Developer Tools), and matching is by host and path, so
