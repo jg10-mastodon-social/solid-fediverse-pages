@@ -46,6 +46,25 @@ between production and sandbox — is automated.
 If you would rather edit by hand, copy `infra/topology.toml` and keep the
 comments; `--no-validate` writes values without fetching anything.
 
+### Without prompts
+
+The wizard needs a terminal, but nothing it does is terminal-bound. Scripts and
+agents configure the same file with `--set`, which applies the value (JSON when
+it parses, so arrays work), runs the same checks, and refuses to write on a
+failure with exit 1:
+
+```bash
+node infra/setup.mjs --topology infra/topology.local.toml \
+  --set 'instance.name=water-futures' \
+  --set 'instance.owner_webids=["https://id.example/profile/0000#me"]' \
+  --set idp.orcid_client_id=APP-1234567890
+```
+
+Leave the secret as `env:ORCID_CLIENT_SECRET` rather than passing it to `--set`:
+command-line arguments are visible in `ps` on this device, the validation report
+will say it was taken from the environment and not checked, and `apply` resolves
+it at build time.
+
 | Field | Meaning |
 |---|---|
 | `instance.name` | State file name and the actor path segment |
