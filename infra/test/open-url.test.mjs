@@ -14,42 +14,42 @@ function runner(responses) {
 }
 
 test('opens with the first launcher that exists', async () => {
-  const run = runner({ 'termux-open-url': undefined });
+  const run = runner({ 'xdg-open': undefined });
   const result = await openUrl('https://orcid.org/oauth/authorize?client_id=APP-1', { run });
   assert.equal(result.ok, true);
-  assert.equal(result.via, 'termux-open-url');
+  assert.equal(result.via, 'xdg-open');
   assert.deepEqual(result.failures, []);
-  assert.deepEqual(run.tried, ['termux-open-url']);
+  assert.deepEqual(run.tried, ['xdg-open']);
 });
 
 test('falls through a missing launcher to the next one', async () => {
   const run = runner({
-    'termux-open-url': 'spawn termux-open-url ENOENT',
-    'xdg-open': undefined,
+    'xdg-open': 'spawn xdg-open ENOENT',
+    open: undefined,
   });
   const result = await openUrl('https://example.org/', { run });
   assert.equal(result.ok, true);
-  assert.equal(result.via, 'xdg-open');
-  assert.equal(result.failures[0].via, 'termux-open-url');
-  assert.deepEqual(run.tried, ['termux-open-url', 'xdg-open']);
+  assert.equal(result.via, 'open');
+  assert.equal(result.failures[0].via, 'xdg-open');
+  assert.deepEqual(run.tried, ['xdg-open', 'open']);
 });
 
 test('a refused launcher falls through to the next, and the failure is kept', async () => {
   const run = runner({
-    'termux-open-url': 'Activity not started, unknown error code 102',
-    'xdg-open': undefined,
+    'xdg-open': 'Activity not started, unknown error code 102',
+    open: undefined,
   });
   const result = await openUrl('https://example.org/', { run });
   assert.equal(result.ok, true);
-  assert.equal(result.via, 'xdg-open');
+  assert.equal(result.via, 'open');
   assert.match(result.failures[0].reason, /unknown error code 102/);
 });
 
 test('when every launcher refuses, the last reason is the one reported', async () => {
   const run = runner({
-    'termux-open-url': 'Activity not started, unknown error code 102',
     'xdg-open': 'exit code 1',
     open: 'exit code 1',
+    'termux-open-url': 'Activity not started, unknown error code 102',
     am: 'exit code 1',
   });
   const result = await openUrl('https://example.org/', { run });
@@ -61,9 +61,9 @@ test('when every launcher refuses, the last reason is the one reported', async (
 test('no launcher at all says so', async () => {
   const missing = 'not found';
   const run = runner({
-    'termux-open-url': missing,
     'xdg-open': missing,
     open: missing,
+    'termux-open-url': missing,
     am: missing,
   });
   const result = await openUrl('https://example.org/', { run });

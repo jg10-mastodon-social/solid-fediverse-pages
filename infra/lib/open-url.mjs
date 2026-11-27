@@ -8,10 +8,14 @@
 //
 // Injected `run` so a test can watch the chain without launching anything.
 
+// On Termux, `xdg-open` is a wrapper around `termux-open`, which asks the Termux
+// app to open the URL over a broadcast — the one route that works from a
+// background process. `termux-open-url` looks like the obvious choice and is the
+// wrong one: it calls `am start`, which Android refuses with error code 102.
 const LAUNCHERS = [
-  { cmd: 'termux-open-url', args: (url) => [url] },
   { cmd: 'xdg-open', args: (url) => [url] },
   { cmd: 'open', args: (url) => [url] },
+  { cmd: 'termux-open-url', args: (url) => [url] },
   { cmd: 'am', args: (url) => ['start', '-a', 'android.intent.action.VIEW', '-d', url] },
 ];
 
