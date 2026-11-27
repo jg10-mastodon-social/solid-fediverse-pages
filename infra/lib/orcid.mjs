@@ -7,6 +7,8 @@
 // live in the environment or in infra/local.env (see local-env.mjs); this module
 // never reads them.
 
+import { LOCAL_ENV_PATH } from './local-env.mjs';
+
 export function redirectUriFor(idpSubdomain) {
   return `https://${idpSubdomain}.netlify.app/orcid/cb`;
 }
@@ -28,8 +30,9 @@ export function instructions({ redirectUri, sandbox = false, missing = [] } = {}
   lines.push('');
   lines.push('Where they go — either is enough:');
   lines.push('  a) the environment:  export ORCID_CLIENT_ID=APP-…  and  export ORCID_CLIENT_SECRET=…');
-  lines.push('  b) the file:         node infra/setup.mjs --form   writes infra/local.env (0600,');
-  lines.push('                       git-ignored) for you to fill in; apply reads it automatically.');
+  lines.push('  b) the file:         node infra/setup.mjs --form writes');
+  lines.push(`                       ${LOCAL_ENV_PATH}`);
+  lines.push('                       (0600, git-ignored) for you to fill in; apply reads it.');
   lines.push('');
   lines.push('Do not pass the secret with --set: arguments are visible in ps on this device.');
   if (missing.length > 0) {

@@ -11,6 +11,8 @@
 // target owner, expiry in days, and per-permission values. Repository selection
 // is the one field it cannot prefill, so that stays a single manual choice.
 // https://docs.github.com/en/enterprise-cloud@latest/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens
+import { LOCAL_ENV_PATH } from './local-env.mjs';
+
 export function tokenUrl({ repo = '', instance = '' } = {}) {
   const [owner] = String(repo).split('/');
   const params = new URLSearchParams();
@@ -37,8 +39,8 @@ export function tokenInstructions({ repo = '<owner>/<repo>', instance = '' } = {
     `1. Repository access: "Only select repositories" → ${repo}`,
     '   (if it is not in the list, the repo does not exist yet: a fine-grained',
     `   token can only be scoped to an existing repo — create it first: gh repo create ${repo} --public)`,
-    '2. Generate token, then put it in infra/local.env as GITHUB_TOKEN=…',
-    '   (or export GITHUB_TOKEN)',
+    `2. Generate token, then put it in ${LOCAL_ENV_PATH}`,
+    '   as GITHUB_TOKEN=… (or export GITHUB_TOKEN)',
     '',
     'Then: node infra/setup.mjs --check-github',
     '',

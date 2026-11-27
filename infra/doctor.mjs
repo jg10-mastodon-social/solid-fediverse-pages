@@ -14,6 +14,7 @@ import { parseToml } from './lib/toml.mjs';
 import { buildPlan } from './lib/plan.mjs';
 import { loadState, statePath } from './lib/state.mjs';
 import { NetlifyClient } from './lib/netlify.mjs';
+import { trustsOnly } from './lib/issuers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TIMEOUT_MS = 15000;
@@ -91,18 +92,27 @@ async function main() {
 
     const build = site.build_settings ?? {};
     check(site.name === project.name, `${project.key}: name`, `${site.name}`);
-    check(
-      (build.repo_url ?? '').toLowerCase().includes(instance.content_repo.toLowerCase()),
-      `${project.key}: linked to ${instance.content_repo}`,
-      build.repo_url ?? 'not linked',
-    );
-    check(build.base === project.base, `${project.key}: base directory`, `${build.base ?? '(unset)'}`);
-    check(build.dir === project.publish, `${project.key}: publish directory`, `${build.dir ?? '(unset)'}`);
-    check(
-      build.functions_dir === project.functions,
-      `${project.key}: functions directory`,
-      `${build.functions_dir ?? '(unset)'}`,
-    );
+
+    // A manual deploy links nothing, so there are no build settings to compare:
+    // the code is built here and uploaded, and Netlify never sees a repo. That is
+    // the default path, so it is reported as such rather than as four failures.
+    const linked = Boolean(build.repo_url);
+    if (!linked) {
+      check(true, `${project.key}: manual deploy (no repo linked)`, `${project.base} → ${project.publish}`);
+    } else {
+      check(
+        (build.repo_url ?? '').toLowerCase().includes(instance.content_repo.toLowerCase()),
+        `${project.key}: linked to ${instance.content_repo}`,
+        build.repo_url,
+      );
+      check(build.base === project.base, `${project.key}: base directory`, `${build.base ?? '(unset)'}`);
+      check(build.dir === project.publish, `${project.key}: publish directory`, `${build.dir ?? '(unset)'}`);
+      check(
+        build.functions_dir === project.functions,
+        `${project.key}: functions directory`,
+        `${build.functions_dir ?? '(unset)'}`,
+      );
+    }
   }
 
   // --- what the projects answer --------------------------------------------

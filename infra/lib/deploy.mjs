@@ -64,13 +64,39 @@ async function deployNative({ project, site, token, netlifyBin, log, install, bu
   }
 
   const env = deployEnvironment({ project, site, token });
-  const args = buildOnly
-    ? ['build']
-    : ['deploy', '--prod', '--message', `apply ${new Date().toISOString()}`];
-  const deployed = await run(netlifyBin, args, { cwd, env, log });
+
+  // Build here, not through the CLI. `netlify build` and `netlify deploy` fetch
+  // the site's environment over the API, and secrets come back masked (`****`),
+  // which replaces the real values for the build. Any build command that parses a
+  // secret then gets a redaction placeholder — idp and ap both do that with JWKS.
+  // Running the command with the plan's environment, then deploying with
+  // --no-build, keeps the values real.
+  const built = await run('sh', ['-c', project.command], { cwd, env, log });
+  if (!built.ok) return { ok: false, output: `build failed\n${built.output}` };
+  if (buildOnly) return { ok: true, output: 'built' };
+
+  // A function-only site (the LDP serves everything from its router) declares
+  // `publish = "public"` and has no such directory, which the CLI treats as a
+  // failed build. An empty directory is the honest answer: there are no static
+  // files to publish.
+  const publishDir = join(cwd, 'public');
+  mkdirSync(publishDir, { recursive: true });
+
+  // Paths are passed explicitly: with --no-build the CLI resolves `publish` from
+  // the monorepo root rather than this directory, and then reports the missing
+  // directory as if the build had not run.
+  const deployed = await run(
+    netlifyBin,
+    [
+      'deploy', '--prod', '--no-build',
+      '--message', `apply ${new Date().toISOString()}`,
+      '--dir', publishDir,
+      '--functions', join(cwd, project.functions),
+    ],
+    { cwd, env, log },
+  );
 
   if (!deployed.ok) return { ok: false, output: deployed.output };
-  if (buildOnly) return { ok: true, output: 'built' };
   const match = deployed.output.match(/https?:\/\/[^\s]+/g);
   return { ok: true, output: match ? match[match.length - 1] : 'deployed' };
 }
@@ -111,17 +137,21 @@ async function deployViaProot({ project, site, token, log, install, buildOnly })
   // The container's global prefix is not on PATH, so resolve the CLI from
   // `npm config get prefix` and run it with the container's node explicitly.
   // Falling back to npx works but installs the whole CLI on a cold cache.
+  // Same reason as the native path: the CLI would fetch masked secrets, so the
+  // build command runs first with the real environment and the deploy skips it.
   const args = buildOnly
-    ? 'build'
-    : `deploy --prod --message 'apply ${new Date().toISOString()}'`;
+    ? null
+    : `deploy --prod --no-build --message 'apply ${new Date().toISOString()}'`
+      + ` --dir '${join(stage, 'public')}' --functions '${join(stage, 'netlify/functions')}'`;
   const script = [
     `cd '${stage}'`,
     'set -a; . ./.env.deploy; set +a',
     'npm install --no-audit --no-fund',
+    project.command,
     'PREFIX="$(npm config get prefix 2>/dev/null)"',
     'CLI_JS="$PREFIX/lib/node_modules/netlify-cli/bin/run.js"',
     'if [ -f "$CLI_JS" ] && command -v node >/dev/null 2>&1; then CLI="node $CLI_JS"; else echo "(no netlify-cli in the container; using npx — install once with: npm i -g netlify-cli@27.20.1)"; CLI="npx --yes --prefer-offline netlify-cli@27.20.1"; fi',
-    `$CLI ${args}`,
+    ...(args ? [`$CLI ${args}`] : ['echo built in proot']),
   ].join(' && ');
 
   const result = await run('proot-distro', ['login', 'ubuntu', '--', 'bash', '-lc', script], {

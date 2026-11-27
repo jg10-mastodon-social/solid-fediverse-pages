@@ -65,6 +65,8 @@ export function resolveToken() {
   return process.env.NETLIFY_AUTH_TOKEN || process.env.NETLIFY_API_TOKEN || storedToken();
 }
 
+export const ENV_CONTEXTS = ['production', 'deploy-preview', 'branch-deploy', 'dev'];
+
 export class NetlifyClient {
   constructor({ dryRun = false, log = console.log } = {}) {
     this.dryRun = dryRun;
@@ -196,15 +198,14 @@ export class NetlifyClient {
     return (await this.http(`/accounts/${site.account_id}/env?site_id=${site.id}`)) ?? [];
   }
 
-  // Sets one variable. Secrets are declared with scopes because Netlify's free
-  // plan requires an explicit scope list for them.
-  async setEnv(site, { key, value, secret = false }) {
+  // Sets one variable. Secrets need explicit contexts and scopes: Netlify rejects
+  // `context: all` for them ("Secrets are not allowed to have 'All contexts'"),
+  // and rejects the post_processing scope ("not allowed to run in
+  // post_processing"). Both were 422s that only appeared mid-apply.
+  async setEnv(site, options) {
     const existing = await this.envVars(site);
-    const entry = {
-      key,
-      values: [{ value, context: 'all' }],
-      ...(secret ? { is_secret: true, scopes: ['builds', 'functions', 'runtime'] } : {}),
-    };
+    const { key } = options;
+    const entry = envEntry(options);
     if (existing.some((item) => item.key === key)) {
       return this.http(`/accounts/${site.account_id}/env/${encodeURIComponent(key)}?site_id=${site.id}`, {
         method: 'PUT',
@@ -216,6 +217,17 @@ export class NetlifyClient {
       body: [entry],
     });
   }
+}
+
+// The payload Netlify accepts, built once and tested without the network.
+export function envEntry({ key, value, secret = false }) {
+  if (!secret) return { key, values: [{ value, context: 'all' }] };
+  return {
+    key,
+    values: ENV_CONTEXTS.map((context) => ({ value, context })),
+    is_secret: true,
+    scopes: ['builds', 'functions', 'runtime'],
+  };
 }
 
 export { repoRoot, localBin as netlifyBin };

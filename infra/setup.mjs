@@ -87,7 +87,7 @@ be supplied without appearing in the process list:
 
   printf 'idp.orcid_client_secret=%s\\n' "$SECRET" | node infra/setup.mjs --set-stdin
 
---form writes infra/local.env (0600, git-ignored) with the redirect URI in a
+--form writes ${LOCAL_ENV_PATH} (0600, git-ignored) with the redirect URI in a
 comment and the values blank, for a human to fill in. apply reads it
 automatically, so nothing has to be exported or typed again.
 
