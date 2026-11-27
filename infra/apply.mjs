@@ -396,6 +396,7 @@ another subdomain in the topology rather than letting the tool suffix it.`);
     console.log(`  ${project.key.padEnd(6)} ${urls[project.key]}`);
   }
   console.log(`\nstate: ${saveState(state)}`);
+  console.log('check it: node infra/setup.mjs --status');
 
   if (options.scaffold) {
     const result = scaffold(options.scaffold, topology, urls, { force: options.force });
@@ -403,7 +404,7 @@ another subdomain in the topology rather than letting the tool suffix it.`);
     console.log('next:');
     console.log(`  cd ${result.destination}`);
     console.log('  git init -b main && git add -A && git commit -m "instance content"');
-    console.log(`  gh repo create ${instance.content_repo} --public --source=. --push`);
+    console.log(`  gh repo create ${instance.content_repo} --private --source=. --push`);
     console.log('  # then re-run apply so the LDP builds against a repo that has a first commit');
   } else {
     console.log(`\nnext: node infra/apply.mjs --scaffold ../${instance.name}-content`);

@@ -12,7 +12,7 @@
 // endpoint. Neither is possible for the ORCID client to be *created* here — that
 // is a human consent form — so the instructions name the exact redirect URI.
 
-import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
@@ -20,7 +20,10 @@ import { parseToml } from './lib/toml.mjs';
 import { setTomlValue } from './lib/topology-edit.mjs';
 import { checkOrcidClient, checkOrcidReachable, checkWebId } from './lib/liveness.mjs';
 import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
-import { LOCAL_ENV_PATH, envFileTemplate, loadLocalEnv } from './lib/local-env.mjs';
+import { LOCAL_ENV_PATH, envFileTemplate, loadLocalEnv, readEnvFile } from './lib/local-env.mjs';
+import { PROJECT_KEYS, defaultContentRepo, defaultSubdomain } from './lib/instance-defaults.mjs';
+import { buildStatus } from './lib/status.mjs';
+import { NetlifyClient } from './lib/netlify.mjs';
 import { checkGithubRepo, tokenInstructions } from './lib/github-token.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -37,6 +40,7 @@ function parseArgs(argv) {
     form: false,
     checkOrcid: false,
     checkGithub: false,
+    checkStatus: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     switch (argv[i]) {
@@ -50,6 +54,7 @@ function parseArgs(argv) {
       case '--form': options.form = true; break;
       case '--check-orcid': options.checkOrcid = true; break;
       case '--check-github': options.checkGithub = true; break;
+      case '--status': options.checkStatus = true; break;
       case '-h':
       case '--help':
         console.log(`Usage: node infra/setup.mjs [--topology FILE] [--from FILE] [--sandbox]
@@ -58,6 +63,7 @@ function parseArgs(argv) {
        node infra/setup.mjs --form [--force]
        node infra/setup.mjs --check-orcid
        node infra/setup.mjs --check-github
+       node infra/setup.mjs --status
 
 Interactive by default: prompts for each field, prints the ORCID instructions
 with this instance's redirect URI, checks owner WebIDs and the ORCID client, and
@@ -82,56 +88,17 @@ that file, and exits 1 if it is missing or rejected.
 
 --check-github checks GITHUB_TOKEN the same way: alive, scoped to the content
 repo, able to write, and when it expires. The LDP commits drafts through the
-API, so a read-only token fails here rather than on the first publish.`);
+API, so a read-only token fails here rather than on the first publish.
+
+--status is the summary: every step from the topology to a live pod, each with
+its current state, and the next command to run. Exit 1 while anything is
+unfinished, so it works as a preflight in a script.`);
         process.exit(0);
         break;
       default: throw new Error(`unknown argument ${argv[i]}`);
     }
   }
   return options;
-}
-
-// Reads a line without echoing it. Readline is paused so the two readers do not
-// fight over stdin.
-async function askHidden(rl, question) {
-  process.stdout.write(question);
-  const stdin = process.stdin;
-  rl.pause();
-  stdin.resume();
-  stdin.setRawMode(true);
-  stdin.setEncoding('utf8');
-
-  return new Promise((resolve) => {
-    let value = '';
-    const finish = (result) => {
-      stdin.removeListener('data', onData);
-      stdin.setRawMode(false);
-      stdin.pause();
-      process.stdout.write('\n');
-      rl.resume();
-      resolve(result);
-    };
-    const onData = (chunk) => {
-      for (const ch of chunk) {
-        if (ch === '\r' || ch === '\n') return finish(value);
-        if (ch === '\u0003') {
-          process.stdout.write('\n');
-          process.exit(130);
-        }
-        if (ch === '\u007f' || ch === '\b') {
-          if (value) {
-            value = value.slice(0, -1);
-            process.stdout.write('\b \b');
-          }
-          continue;
-        }
-        value += ch;
-        process.stdout.write('*');
-      }
-      return undefined;
-    };
-    stdin.on('data', onData);
-  });
 }
 
 function ask(rl, question, current) {
@@ -314,42 +281,115 @@ async function applySets(options, parsed, assignments) {
   console.log(`next:\n  node infra/apply.mjs --dry-run --topology ${options.target}\n  node infra/apply.mjs --topology ${options.target}`);
 }
 
-async function interactive(options, parsed, text) {
-  const redirectUri = redirectUriFor(parsed.idp?.subdomain ?? '<idp subdomain>');
-  console.log('Netlify liveness preflight\n');
+// Everything the wizard can derive, it derives: the content repo from the
+// GitHub login `gh` already has, the four subdomains from the instance name.
+// What it cannot derive is put in one file — a blank key beats a blind prompt,
+// and checking the values is --status's job, not a mid-wizard interruption.
+async function ghLogin() {
+  try {
+    const { execFileSync } = await import('node:child_process');
+    return execFileSync('gh', ['api', 'user', '-q', '.login'], { timeout: 8000, encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+}
 
+async function takenNames() {
+  try {
+    const client = new NetlifyClient({ log: () => {} });
+    const sites = await client.sites();
+    return new Set((sites ?? []).map((site) => site.name));
+  } catch {
+    return new Set();
+  }
+}
+
+async function resolvesElsewhere(subdomain) {
+  try {
+    const response = await fetch(`https://${subdomain}.netlify.app/`, {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(8000),
+    });
+    return response.status !== 404;
+  } catch {
+    // No answer is not evidence the name is taken; the account check decides.
+    return false;
+  }
+}
+
+// Creates the file if needed and appends any key that is neither in it nor in
+// the environment. Existing values are never touched, so re-running the wizard
+// cannot blank a credential someone just filled in.
+function ensureCredentialsFile({ redirectUri, sandbox }) {
+  const fromFile = readEnvFile();
+  const missing = ['ORCID_CLIENT_ID', 'ORCID_CLIENT_SECRET', 'GITHUB_TOKEN']
+    .filter((key) => !fromFile[key] && !process.env[key]);
+
+  if (!existsSync(LOCAL_ENV_PATH)) {
+    writeFileSync(LOCAL_ENV_PATH, envFileTemplate({ redirectUri, sandbox }), { mode: 0o600 });
+    chmodSync(LOCAL_ENV_PATH, 0o600);
+    return { created: true, missing };
+  }
+  if (missing.length > 0) {
+    appendFileSync(LOCAL_ENV_PATH, `\n${missing.map((key) => `${key}=`).join('\n')}\n`, { mode: 0o600 });
+  }
+  return { created: false, missing };
+}
+
+function errands({ redirectUri, missing }) {
+  console.log('\ntwo things need a browser:');
+  if (missing.some((key) => key.startsWith('ORCID_'))) {
+    console.log('  orcid client   https://orcid.org/developer-tools');
+    console.log(`                 redirect URI ${redirectUri}, scope /authenticate`);
+  }
+  if (missing.includes('GITHUB_TOKEN')) {
+    console.log('  github token   https://github.com/settings/personal-access-tokens/new');
+    console.log('                 select the content repo, contents: read and write');
+  }
+  console.log(`  put both in    ${LOCAL_ENV_PATH}`);
+  console.log('  then           node infra/setup.mjs --status');
+}
+
+async function interactive(options, parsed, text) {
   const issuer = options.sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
   const reachable = await checkOrcidReachable({ issuer });
-  console.log(`ORCID (${issuer}): ${reachable.ok ? `reachable (HTTP ${reachable.status})` : `UNREACHABLE — ${reachable.reason}`}\n`);
-
-  logInstructions(parsed, options.sandbox, missingOrcid());
-  console.log('');
+  console.log(reachable.ok
+    ? `${issuer} reachable`
+    : `${issuer} unreachable (${reachable.reason}) — configuring anyway`);
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   let next = text;
 
   try {
     const instance = parsed.instance ?? {};
-    const name = await ask(rl, 'Instance name', instance.name);
+
+    const name = await ask(rl, 'Instance name', instance.name || 'my-instance');
     next = setTomlValue(next, 'instance', 'name', name);
 
-    const contentRepo = await ask(rl, 'Content repo (owner/name)', instance.content_repo);
+    const login = instance.content_repo ? '' : await ghLogin();
+    const contentRepo = await ask(
+      rl,
+      'Content repo (owner/name)',
+      instance.content_repo || defaultContentRepo(name, login),
+    );
     next = setTomlValue(next, 'instance', 'content_repo', contentRepo);
 
-    for (const key of ['idp', 'ldp', 'ap', 'hooks']) {
-      const current = parsed[key]?.subdomain ?? '';
-      const value = await ask(rl, `  ${key} subdomain`, current);
-      next = setTomlValue(next, key, 'subdomain', value);
+    const names = await takenNames();
+    for (const key of PROJECT_KEYS) {
+      const initial = parsed[key]?.subdomain || defaultSubdomain(name, key);
+      let current = initial;
+      for (let attempt = 0; ; attempt += 1) {
+        const value = await ask(rl, `${key} subdomain`, current);
+        if (!names.has(value) && !(await resolvesElsewhere(value))) {
+          console.log(`    ${value}.netlify.app is free`);
+          next = setTomlValue(next, key, 'subdomain', value);
+          break;
+        }
+        if (attempt >= 2) throw new Error(`${value} is taken; pass another with --set ${key}.subdomain=…`);
+        console.log(`    ${value}.netlify.app is taken — try another`);
+        current = '';
+      }
     }
-
-    const currentId = (parsed.idp?.orcid_client_id ?? '').startsWith('env:')
-      ? ''
-      : parsed.idp?.orcid_client_id ?? '';
-    const clientId = await ask(rl, 'ORCID client id (blank to use the environment or file)', currentId);
-    const typedSecret = await askHidden(rl, 'ORCID client secret (blank to keep using the environment or file): ');
-
-    if (clientId) next = setTomlValue(next, 'idp', 'orcid_client_id', clientId);
-    if (typedSecret) next = setTomlValue(next, 'idp', 'orcid_client_secret', typedSecret);
 
     const webidsAnswer = await ask(rl, 'Owner WebIDs, comma separated', (instance.owner_webids ?? []).join(', '));
     const webids = webidsAnswer.split(/[,\s]+/).map((item) => item.trim()).filter(Boolean);
@@ -369,31 +409,38 @@ async function interactive(options, parsed, text) {
           }
         }
       }
-
-      const effectiveId = typedSecret ? clientId : (process.env.ORCID_CLIENT_ID ?? clientId);
-      const effectiveSecret = typedSecret || process.env.ORCID_CLIENT_SECRET;
-      if (effectiveId && effectiveSecret) {
-        console.log('\nORCID client');
-        const client = await checkOrcidClient({ clientId: effectiveId, clientSecret: effectiveSecret, issuer });
-        console.log(`  ${client.ok ? 'ok' : 'FAILED'} — ${client.reason}`);
-        if (!client.ok) {
-          const keep = await ask(rl, 'keep these credentials anyway? (yes/no)', 'no');
-          if (!/^y/i.test(keep)) return;
-        }
-      }
     }
-
-    writeFileSync(options.target, next, { mode: 0o600 });
-    chmodSync(options.target, 0o600);
-    console.log(`\nwrote ${options.target}`);
-    if (!effectiveOrcid(next)) {
-      console.log('\nORCID is not set yet: node infra/setup.mjs --form writes a file to fill in.');
-    }
-    console.log('next:');
-    console.log(`  node infra/apply.mjs --dry-run --topology ${options.target}`);
-    console.log(`  node infra/apply.mjs --topology ${options.target}`);
   } finally {
     rl.close();
+  }
+
+  writeFileSync(options.target, next, { mode: 0o600 });
+  chmodSync(options.target, 0o600);
+  const written = parseToml(next);
+  const redirectUri = redirectUriFor(written.idp?.subdomain ?? '');
+  console.log(`\nwrote ${options.target}`);
+
+  const { missing } = ensureCredentialsFile({ redirectUri, sandbox: options.sandbox });
+  if (missing.length > 0) errands({ redirectUri, missing });
+
+  console.log(`\nnext:\n  node infra/setup.mjs --status\n  node infra/apply.mjs --topology ${options.target}`);
+}
+
+async function showStatus(options) {
+  loadLocalEnv();
+  const status = await buildStatus({ topologyPath: options.target, sandbox: options.sandbox });
+  console.log(status.instance ?? options.target);
+  console.log('');
+  const width = Math.max(...status.items.map((item) => item.label.length));
+  for (const item of status.items) {
+    const mark = item.state === 'ok' ? '✓' : item.state === 'bad' ? '✗' : '·';
+    console.log(`  ${mark} ${item.label.padEnd(width)}  ${item.detail ?? ''}`.trimEnd());
+  }
+  if (status.next) {
+    console.log(`\nnext: ${status.next.fix}`);
+    process.exitCode = 1;
+  } else {
+    console.log('\neverything checks out.');
   }
 }
 
@@ -424,6 +471,11 @@ async function main() {
 
   if (options.checkGithub) {
     await checkGithubOnly(options, parsed);
+    return;
+  }
+
+  if (options.checkStatus) {
+    await showStatus(options);
     return;
   }
 

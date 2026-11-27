@@ -14,6 +14,40 @@
   Note that `netlify status` says "not logged in" when only that token file
   exists; `apply` asks the API instead of reading that sentence.
 
+## Start here: status
+
+```bash
+node infra/setup.mjs --status
+```
+
+One line per step, from the topology file to a live pod, and the command that
+unblocks the first unfinished one:
+
+```
+water-futures
+
+  ✓ topology      …/infra/topology.local.toml parses (water-futures)
+  ✓ content repo  jg10-mastodon-social/water-futures-content
+  ✓ owner webid   https://…/profile/card#me — issuer https://…
+  ✓ orcid client  APP-UJXGF9HPZNXPOP4H
+  · github token  GITHUB_TOKEN is empty
+  ✓ netlify       jg10
+  · projects      not created
+
+next: node infra/setup.mjs --check-github
+```
+
+It exits 1 while anything is unfinished, so it doubles as a preflight in a
+script. Everything below is the detail behind those lines.
+
+The wizard (`node infra/setup.mjs`) asks only what it cannot derive: the instance
+name, the content repo, and the owner WebIDs. Subdomains default to
+`<name>-id`, `<name>-pod`, `<name>-social`, `<name>-hooks` and are checked
+against your Netlify account and the public URL before being accepted; the repo
+defaults to `<gh login>/<name>-content`. Secrets are never typed at a prompt —
+the wizard ends by ensuring `infra/local.env` exists with blank keys, prints the
+two browser errands that are left as a short list, and points at `--status`.
+
 ## The topology
 
 `infra/topology.toml` names an instance. Configure an instance interactively —

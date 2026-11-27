@@ -44,7 +44,7 @@ Three things cannot be automated, and the tool says so rather than pretending:
   never linked either way: the LDP reads GitHub at runtime, which is why
   `flowcoop.eu` works with no repo-linked project.
 - **The ORCID OAuth client.** Register it at <https://orcid.org/developer-tools>
-  with the redirect URI that `setup` prints, then put the pair in the
+  with the redirect URI in `setup --status` output, then put the pair in the
   environment or in `infra/local.env` (`setup --form` writes the file,
   `setup --check-orcid` verifies it). The instructions are printed by setup and
   by `apply --dry-run` whenever the pair is missing.
@@ -60,9 +60,9 @@ Three things cannot be automated, and the tool says so rather than pretending:
 
 ```bash
 npm install                     # pins netlify-cli
-npm run setup                   # prompts, checks owner WebIDs and ORCID creds
-npm run setup -- --form         # or write infra/local.env to fill in by hand
 netlify login                   # or export NETLIFY_AUTH_TOKEN
+npm run setup                   # three prompts; the rest is derived
+npm run setup -- --status       # what is left, and the next command
 
 node infra/apply.mjs --dry-run --topology infra/topology.local.toml
 node infra/apply.mjs --topology infra/topology.local.toml \
