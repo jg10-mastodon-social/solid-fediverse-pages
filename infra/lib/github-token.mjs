@@ -35,6 +35,8 @@ export function tokenInstructions({ repo = '<owner>/<repo>', instance = '' } = {
     `  ${tokenUrl({ repo, instance })}`,
     '',
     `1. Repository access: "Only select repositories" → ${repo}`,
+    '   (if it is not in the list, the repo does not exist yet: a fine-grained',
+    `   token can only be scoped to an existing repo — create it first: gh repo create ${repo} --private)`,
     '2. Generate token, then put it in infra/local.env as GITHUB_TOKEN=…',
     '   (or export GITHUB_TOKEN)',
     '',

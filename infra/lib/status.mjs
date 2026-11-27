@@ -5,6 +5,7 @@
 // is ordered the way the work is done, so the first unfinished line is always the
 // next thing to do — which is what the caller prints.
 
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseToml } from './toml.mjs';
 import { loadState } from './state.mjs';
@@ -25,7 +26,22 @@ async function head(fetchImpl, url, init = {}) {
   }
 }
 
-export async function buildStatus({ topologyPath, sandbox = false, netlify = true, fetchImpl = fetch }) {
+// Whether the content repo exists is a question for the GitHub CLI the human is
+// already logged into, not for the LDP token — and it has to be answered first,
+// because a fine-grained token can only be scoped to repositories that exist.
+async function repoExists(repo, ghRun) {
+  const run = ghRun ?? ((args) => new Promise((resolve, reject) => {
+    execFile('gh', args, { timeout: 10000 }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+  }));
+  try {
+    const out = await run(['api', `repos/${repo}`, '--jq', '.private']);
+    return { exists: true, private: String(out).trim() === 'true' };
+  } catch {
+    return { exists: false };
+  }
+}
+
+export async function buildStatus({ topologyPath, sandbox = false, netlify = true, fetchImpl = fetch, ghRun }) {
   const items = [];
   const add = (state, label, detail, fix) => items.push({ state, label, detail, fix });
   const todo = (label, detail, fix) => add('todo', label, detail, fix);
@@ -57,10 +73,21 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
 
   good('topology', `${topologyPath} parses (${name})`);
 
+  let repo = { exists: false };
   if (!instance.content_repo) {
     todo('content repo', 'not set', 'node infra/setup.mjs --set instance.content_repo=<owner>/<name>');
   } else {
     good('content repo', instance.content_repo);
+    repo = await repoExists(instance.content_repo, ghRun);
+    if (repo.exists) {
+      good('repo on github', `${instance.content_repo} (${repo.private ? 'private' : 'public'})`);
+    } else {
+      todo(
+        'repo on github',
+        `${instance.content_repo} does not exist`,
+        `gh repo create ${instance.content_repo} --private   (the token can only be scoped to an existing repo)`,
+      );
+    }
   }
 
   if (webids.length === 0) {
@@ -125,7 +152,11 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
 
   const github = probes[cursor++];
   if (!github) {
-    todo('github token', 'GITHUB_TOKEN is empty', 'node infra/setup.mjs --check-github');
+    todo(
+      'github token',
+      'GITHUB_TOKEN is empty',
+      repo.exists ? 'node infra/setup.mjs --check-github' : 'create the repo first, then node infra/setup.mjs --check-github',
+    );
   } else if (github.ok) {
     good('github token', `${github.repo} ${github.reason}`);
   } else if (github.missingRepo) {

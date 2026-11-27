@@ -110,6 +110,11 @@ because drafts live on `<page>-draft` branches, a public repo would make
 unpublished pages readable. Give it a fine-grained token with `Contents: read
 and write` on the content repo, and keep that repo private.
 
+Create the content repo before the token, not after. A fine-grained token is
+scoped to repositories that already exist, so the picker is empty for a repo that
+has not been created yet — and `--status` now refuses to point at the token check
+until `gh repo view <repo>` succeeds.
+
 Nothing here creates that token: GitHub only mints user tokens from a browser
 consent form, so it arrives out of band like the ORCID pair. What the tooling can
 do is prove the one you have is usable, in a single request:
