@@ -120,6 +120,14 @@ async function main() {
   const jwks = await probe(`${urls.idp}/jwks.json`);
   check(jwks.ok && jwks.status === 200, 'idp: jwks published', jwks.error ?? `HTTP ${jwks.status}`);
 
+  // ORCID sends people here; a 404 means every login ends at a missing page.
+  const callback = await probe(`${urls.idp}/orcid/cb`);
+  check(
+    callback.ok && callback.status !== 404,
+    'idp: /orcid/cb route exists',
+    callback.error ?? `HTTP ${callback.status}`,
+  );
+
   const ldp = await probe(`${urls.ldp}/`, { accept: 'text/turtle' });
   check(ldp.ok && ldp.status === 200, 'ldp: container listing', ldp.error ?? `HTTP ${ldp.status}`);
   if (ldp.ok && ldp.status === 200) {

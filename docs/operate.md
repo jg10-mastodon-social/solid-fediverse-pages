@@ -142,9 +142,14 @@ request path reveals the answer beforehand:
   even a wrong pair of code and URI fails as `invalid_grant`
 
 So `--check-login` verifies our half — discovery, the issuer matching the origin,
-a JWKS with a signing key, and a live `/orcid/cb` route — and hands over the
-authorize URL. Opening it and signing in is the test: ORCID either returns to the
-callback or shows its own error.
+a JWKS with a signing key, and a live `/orcid/cb` route — and then offers to open
+the authorize URL in a browser (`--open` skips the question, for agents). Signing
+in is the test: ORCID either returns to the callback or shows its own error.
+
+That test works **before** anything is deployed, which is the useful part. Before
+`apply`, the callback is a 404 and that is fine: what ORCID decides is whether to
+send the browser there at all, so the answer arrives without a single Netlify
+project existing.
 
 The fix is additive. ORCID clients accept **more than one redirect URI** ("Add
 another redirect URI" in Developer Tools), and matching is by host and path, so

@@ -23,7 +23,8 @@ import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 import { LOCAL_ENV_PATH, envFileTemplate, loadLocalEnv, readEnvFile } from './lib/local-env.mjs';
 import { PROJECT_KEYS, defaultContentRepo, defaultSubdomain } from './lib/instance-defaults.mjs';
 import { buildStatus } from './lib/status.mjs';
-import { checkLogin } from './lib/login-check.mjs';
+import { authorizeUrl, checkLogin } from './lib/login-check.mjs';
+import { openUrl } from './lib/open-url.mjs';
 import { loadState } from './lib/state.mjs';
 import { NetlifyClient } from './lib/netlify.mjs';
 import { checkGithubRepo, tokenInstructions, tokenUrl } from './lib/github-token.mjs';
@@ -44,6 +45,7 @@ function parseArgs(argv) {
     checkGithub: false,
     checkStatus: false,
     checkLogin: false,
+    open: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     switch (argv[i]) {
@@ -59,6 +61,7 @@ function parseArgs(argv) {
       case '--check-github': options.checkGithub = true; break;
       case '--status': options.checkStatus = true; break;
       case '--check-login': options.checkLogin = true; break;
+      case '--open': options.open = true; break;
       case '-h':
       case '--help':
         console.log(`Usage: node infra/setup.mjs [--topology FILE] [--from FILE] [--sandbox]
@@ -68,7 +71,7 @@ function parseArgs(argv) {
        node infra/setup.mjs --check-orcid
        node infra/setup.mjs --check-github
        node infra/setup.mjs --status
-       node infra/setup.mjs --check-login
+       node infra/setup.mjs --check-login [--open]
 
 Interactive by default: prompts for each field, prints the ORCID instructions
 with this instance's redirect URI, checks owner WebIDs and the ORCID client, and
@@ -100,10 +103,10 @@ its current state, and the next command to run. Exit 1 while anything is
 unfinished, so it works as a preflight in a script.
 
 --check-login verifies the deployed IdP's half of the login — discovery, issuer,
-signing key, callback route — and prints the ORCID authorize URL. That URL is the
-one step nothing can automate: ORCID's authorize page is a shell that answers the
-same for a made-up client, and the redirect URI is only compared once a session
-exists.`);
+signing key, callback route — and then offers to open the ORCID authorize URL. That
+URL is the one step nothing can automate: ORCID's authorize page is a shell that
+answers the same for a made-up client, and the redirect URI is only compared once
+a session exists. --open skips the question, which is what an agent wants.`);
         process.exit(0);
         break;
       default: throw new Error(`unknown argument ${argv[i]}`);
@@ -457,31 +460,67 @@ async function checkLoginOnly(options, parsed) {
   const redirectUri = `${idpUrl}/orcid/cb`;
   const clientId = process.env.ORCID_CLIENT_ID ?? '';
 
-  if (!state.urls?.idp) {
-    console.log(`the IdP is not deployed yet (no state for ${parsed.instance?.name}) — run apply first, or check ${idpUrl} once it exists`);
-  }
   if (!clientId) console.log(`no ORCID client id — run node infra/setup.mjs --check-orcid\n`);
 
-  const result = await checkLogin({ idpUrl, clientId, redirectUri });
+  // Pre-deploy the chain has nothing to check, but the registration test still
+  // works: ORCID's answer is the redirect itself, whatever the callback then
+  // returns. That makes the redirect URI verifiable before anything is created.
+  const deployed = Boolean(state.urls?.idp);
+  const result = deployed
+    ? await checkLogin({ idpUrl, clientId, redirectUri })
+    : { ok: true, problems: [], facts: {}, authorize: authorizeUrl({ clientId, redirectUri }) };
 
-  console.log(`login chain ${idpUrl}`);
-  const broken = (needle) => result.problems.some((problem) => problem.includes(needle));
-  const mark = (present, needle) => (!present ? '·' : broken(needle) ? '✗' : '✓');
-  const line = (glyph, label, detail) => console.log(`  ${glyph} ${label.padEnd(10)} ${detail}`);
-  line(mark(result.facts.issuer, 'discovery'), 'discovery', result.facts.issuer ? `issuer ${result.facts.issuer}` : 'not read');
-  line(mark(result.facts.keys, 'jwks'), 'jwks', result.facts.keys ? `${result.facts.keys} key(s), ${result.facts.alg ?? 'no alg'}` : 'not read');
-  line(mark(result.facts.callback, 'callback'), 'callback', result.facts.callback ? `HTTP ${result.facts.callback}` : 'not read');
+  if (deployed) {
+    console.log(`login chain ${idpUrl}`);
+    const broken = (needle) => result.problems.some((problem) => problem.includes(needle));
+    const mark = (present, needle) => (!present ? '·' : broken(needle) ? '✗' : '✓');
+    const line = (glyph, label, detail) => console.log(`  ${glyph} ${label.padEnd(10)} ${detail}`);
+    line(mark(result.facts.issuer, 'discovery'), 'discovery', result.facts.issuer ? `issuer ${result.facts.issuer}` : 'not read');
+    line(mark(result.facts.keys, 'jwks'), 'jwks', result.facts.keys ? `${result.facts.keys} key(s), ${result.facts.alg ?? 'no alg'}` : 'not read');
+    line(mark(result.facts.callback, 'callback'), 'callback', result.facts.callback ? `HTTP ${result.facts.callback}` : 'not read');
 
-  for (const problem of result.problems) console.log(`\n  ! ${problem}`);
+    for (const problem of result.problems) console.log(`\n  ! ${problem}`);
+  } else {
+    console.log(`${idpUrl} is not deployed yet. That does not matter for this test: ORCID's`);
+    console.log('answer is the redirect, not the page it lands on — a 404 afterwards is');
+    console.log('expected. What matters is whether it sends you to that URL at all.\n');
+  }
 
   if (result.authorize) {
     console.log('\nthe redirect URI is only compared after a session exists, so this is');
     console.log('the one step that needs a person:');
     console.log(`\n  ${result.authorize}\n`);
-    console.log(`sign in; ORCID either returns you to ${redirectUri} or shows an error.`);
-    console.log('an error means this client has no such redirect URI — add it under');
-    console.log('Developer Tools → edit the client → "Add another redirect URI". Other');
-    console.log('entries keep working: ORCID allows more than one.');
+
+    let go = options.open;
+    if (!go && process.stdin.isTTY) {
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        const answer = await rl.question('open it in a browser now? [Y/n]: ');
+        go = !/^n/i.test(answer.trim());
+      } finally {
+        rl.close();
+      }
+    }
+    if (go) {
+      const opened = await openUrl(result.authorize);
+      console.log(opened.ok
+        ? `opened with ${opened.via}\n`
+        : `could not open a browser (${opened.reason}); the URL is above\n`);
+    }
+
+    if (deployed) {
+      console.log(`what you should see: ORCID returns you to ${redirectUri}, which means the`);
+      console.log('callback is registered and the login works.');
+    } else {
+      console.log(`what you should see: ORCID sends you back to ${redirectUri}. A 404 there`);
+      console.log('is expected — nothing is deployed yet. The redirect itself is the answer:');
+      console.log('it means this client accepts that callback.');
+    }
+    console.log('');
+    console.log('if ORCID shows an error instead, it names the redirect URI: this client');
+    console.log('has no such entry. Add it — Developer Tools → edit the client → "Add');
+    console.log('another redirect URI". Existing entries keep working; ORCID allows');
+    console.log('more than one. Then run this again.');
   }
 
   if (!result.ok) process.exitCode = 1;

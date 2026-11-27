@@ -397,6 +397,7 @@ another subdomain in the topology rather than letting the tool suffix it.`);
   }
   console.log(`\nstate: ${saveState(state)}`);
   console.log('check it: node infra/setup.mjs --status');
+  console.log('then test the login: node infra/setup.mjs --check-login --open');
 
   if (options.scaffold) {
     const result = scaffold(options.scaffold, topology, urls, { force: options.force });
