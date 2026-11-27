@@ -336,6 +336,40 @@ Deletes only the projects recorded in state. The content repository is never
 touched. Secrets are kept so a later apply reproduces the same identity; add
 `--purge-secrets` when the instance is finished for good.
 
+## Erasing a test instance
+
+A plain `destroy` removes the four Netlify projects and keeps everything else —
+the content repo is the instance's data, and the generated secrets are its
+identity. A test run wants the opposite, so erasing is a separate, explicit set
+of flags:
+
+```bash
+node infra/destroy.mjs --topology infra/topology.local.toml \
+  --purge-repo --purge-dir ~/water-futures-content \
+  --purge-secrets --purge-state --yes
+```
+
+Order is sites → repo → local checkout → state: while the projects exist they are
+reading the repo, so the data is not pulled out from under a running function.
+
+Guards, all checked before the first delete, because a teardown that removes three
+projects and then discovers it cannot delete the repo leaves half an instance
+behind:
+
+- the repo name comes from the state file, recorded by `apply`, not from the
+  topology, which may have been edited since;
+- `--purge-dir` refuses unless that directory's git origin *is* that repo — a
+  checkout with no origin, or a different one, is not a scaffold of this instance
+  (override with `--force-dir`, deliberately);
+- `gh` must be logged in with the `delete_repo` scope. The LDP's own token cannot
+  delete repositories, by design, so this is the human's credential:
+  `gh auth refresh -s delete_repo`.
+
+What stays afterwards, and is printed rather than buried: GitHub keeps a deleted
+repository restorable for about 90 days, forks live in other accounts, a repo that
+was ever public is in GH Archive and in every clone of it, and any other local
+clone survives.
+
 ## Local development
 
 Each vendored site has its own `netlify dev` on its own port, so all four can run

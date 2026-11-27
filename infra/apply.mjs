@@ -197,6 +197,9 @@ async function main() {
   const state = loadState(instance.name);
   const { secrets, generated } = ensureSecrets(state.secrets);
   state.secrets = secrets;
+  // Recorded so teardown can delete exactly the repo this instance used, rather
+  // than whatever the topology happens to say later.
+  state.contentRepo = instance.content_repo;
 
   const known = Object.keys(state.sites ?? {}).length === 4;
   const urls = known

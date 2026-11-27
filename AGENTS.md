@@ -55,7 +55,7 @@ node infra/setup.mjs --check-login [--open]         # login chain, then open ORC
 node infra/apply.mjs --topology infra/topology.local.toml [--no-deploy] [--link-repo] [--scaffold DIR]
 node infra/deploy-one.mjs <idp|ldp|ap|hooks> [--build-only]
 node infra/doctor.mjs --topology infra/topology.local.toml
-node infra/destroy.mjs --topology infra/topology.local.toml [--yes] [--purge-secrets]
+node infra/destroy.mjs --topology infra/topology.local.toml [--yes] [--purge-secrets] [--purge-repo] [--purge-dir DIR] [--purge-state]
 ```
 
 `apply` is three passes — create, resolve origins and write env, then deploy
