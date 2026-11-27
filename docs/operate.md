@@ -141,6 +141,17 @@ request path reveals the answer beforehand:
 - the token endpoint rejects a bogus code before it looks at `redirect_uri`, so
   even a wrong pair of code and URI fails as `invalid_grant`
 
+Observed in practice, this is what the mismatch looks like after signing in:
+
+```
+invalid_request: - Missing parameter: redirect_uri
+'https://<idp>.netlify.app/orcid/cb' does not match for registered client 'APP-…'
+```
+
+That message is the test passing: ORCID compared the URI and said no. Add the URI
+(Developer Tools → edit the client → "Add another redirect URI") and re-run
+`--check-login`; the next sign-in should land on the callback instead.
+
 So `--check-login` verifies our half — discovery, the issuer matching the origin,
 a JWKS with a signing key, and a live `/orcid/cb` route — and then offers to open
 the authorize URL in a browser (`--open` skips the question, for agents). Signing
