@@ -76,6 +76,21 @@ because drafts live on `<page>-draft` branches, a public repo would make
 unpublished pages readable. Give it a fine-grained token with `Contents: read
 and write` on the content repo, and keep that repo private.
 
+Nothing here creates that token: GitHub only mints user tokens from a browser
+consent form, so it arrives out of band like the ORCID pair. What the tooling can
+do is prove the one you have is usable, in a single request:
+
+```bash
+node infra/setup.mjs --check-github
+```
+
+It reports one of four outcomes — alive and writable (with the expiry date GitHub
+sent back), rejected (401), not visible to this token (404, i.e. the wrong repo
+or the wrong scope), or readable but not writable. The last one matters: the LDP
+commits drafts, so a read-only token breaks on the first publish rather than at
+deploy time. `--check-github` with no token printed the instructions instead of
+failing obscurely.
+
 ### ORCID instructions, in both flows
 
 Every path that can notice the credentials are missing prints the same block,

@@ -45,6 +45,7 @@ node infra/setup.mjs                                # interactive config + liven
 node infra/setup.mjs --set key=value [...]          # same, no prompts (agents/scripts)
 node infra/setup.mjs --form                         # write infra/local.env to fill in
 node infra/setup.mjs --check-orcid                  # verify the ORCID pair (exit 1 if bad)
+node infra/setup.mjs --check-github                 # token alive, on the repo, writable, expiry
 node infra/apply.mjs --topology infra/topology.local.toml [--no-deploy] [--link-repo] [--scaffold DIR]
 node infra/deploy-one.mjs <idp|ldp|ap|hooks> [--build-only]
 node infra/doctor.mjs --topology infra/topology.local.toml

@@ -21,6 +21,7 @@ import { setTomlValue } from './lib/topology-edit.mjs';
 import { checkOrcidClient, checkOrcidReachable, checkWebId } from './lib/liveness.mjs';
 import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 import { LOCAL_ENV_PATH, envFileTemplate, loadLocalEnv } from './lib/local-env.mjs';
+import { checkGithubRepo, tokenInstructions } from './lib/github-token.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -35,6 +36,7 @@ function parseArgs(argv) {
     setFromStdin: false,
     form: false,
     checkOrcid: false,
+    checkGithub: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     switch (argv[i]) {
@@ -47,6 +49,7 @@ function parseArgs(argv) {
       case '--set-stdin': options.setFromStdin = true; break;
       case '--form': options.form = true; break;
       case '--check-orcid': options.checkOrcid = true; break;
+      case '--check-github': options.checkGithub = true; break;
       case '-h':
       case '--help':
         console.log(`Usage: node infra/setup.mjs [--topology FILE] [--from FILE] [--sandbox]
@@ -54,6 +57,7 @@ function parseArgs(argv) {
        node infra/setup.mjs --set-stdin [--no-validate]
        node infra/setup.mjs --form [--force]
        node infra/setup.mjs --check-orcid
+       node infra/setup.mjs --check-github
 
 Interactive by default: prompts for each field, prints the ORCID instructions
 with this instance's redirect URI, checks owner WebIDs and the ORCID client, and
@@ -73,8 +77,12 @@ be supplied without appearing in the process list:
 comment and the values blank, for a human to fill in. apply reads it
 automatically, so nothing has to be exported or typed again.
 
---check-orcid validates the pair currently visible to the environment or that
-file, and exits 1 if it is missing or rejected.`);
+--check-orcid validates the ORCID pair currently visible to the environment or
+that file, and exits 1 if it is missing or rejected.
+
+--check-github checks GITHUB_TOKEN the same way: alive, scoped to the content
+repo, able to write, and when it expires. The LDP commits drafts through the
+API, so a read-only token fails here rather than on the first publish.`);
         process.exit(0);
         break;
       default: throw new Error(`unknown argument ${argv[i]}`);
@@ -199,7 +207,7 @@ async function checkOrcidOnly(options, parsed) {
     process.exit(1);
   }
   if (!process.env.GITHUB_TOKEN) {
-    console.log('note: GITHUB_TOKEN is not set yet; the LDP needs it to read the content repo');
+    console.log('note: GITHUB_TOKEN is not set yet; check it with node infra/setup.mjs --check-github');
   }
 
   const issuer = options.sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
@@ -209,6 +217,22 @@ async function checkOrcidOnly(options, parsed) {
     issuer,
   });
   console.log(`ORCID client ${process.env.ORCID_CLIENT_ID}: ${result.ok ? 'ok' : 'FAILED'} — ${result.reason}`);
+  if (!result.ok) process.exit(1);
+}
+
+async function checkGithubOnly(options, parsed) {
+  const { applied } = loadLocalEnv();
+  if (applied.length > 0) console.log(`read ${applied.join(', ')} from ${LOCAL_ENV_PATH}`);
+  const repo = parsed.instance?.content_repo ?? '';
+  const token = process.env.GITHUB_TOKEN ?? '';
+
+  if (!token) {
+    for (const line of tokenInstructions({ repo })) console.log(line);
+    process.exit(1);
+  }
+
+  const result = await checkGithubRepo({ token, repo });
+  console.log(`GITHUB_TOKEN → ${repo}: ${result.reason}`);
   if (!result.ok) process.exit(1);
 }
 
@@ -398,6 +422,11 @@ async function main() {
     return;
   }
 
+  if (options.checkGithub) {
+    await checkGithubOnly(options, parsed);
+    return;
+  }
+
   if (options.setFromStdin) {
     const assignments = (await readStdin())
       .split('\n')
@@ -413,7 +442,7 @@ async function main() {
   }
 
   if (!process.stdin.isTTY) {
-    throw new Error('this is interactive: run it in a terminal, or use --set, --set-stdin, --form or --check-orcid');
+    throw new Error('this is interactive: run it in a terminal, or use --set, --set-stdin, --form, --check-orcid or --check-github');
   }
 
   await interactive(options, parsed, text);

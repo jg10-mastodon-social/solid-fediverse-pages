@@ -51,7 +51,8 @@ Three things cannot be automated, and the tool says so rather than pretending:
 - **A GitHub token for the LDP.** It reads the content repo and commits drafts
   through the API, so `GITHUB_TOKEN` is required even for a public repo — and
   drafts are branches, so keep the repo private. Fine-grained,
-  `Contents: read and write` on that one repo.
+  `Contents: read and write` on that one repo, then confirm it with
+  `node infra/setup.mjs --check-github`.
 - **The first push of the content repo.** `apply --scaffold <dir>` writes the
   pages; creating the GitHub repo and pushing is `gh repo create … --push`.
 

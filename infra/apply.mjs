@@ -24,6 +24,7 @@ import { NetlifyClient, NetlifyError, repoRoot, netlifyBin } from './lib/netlify
 import { deployProject } from './lib/deploy.mjs';
 import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 import { loadLocalEnv } from './lib/local-env.mjs';
+import { tokenInstructions } from './lib/github-token.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -221,6 +222,12 @@ async function main() {
           redirectUri: redirectUriFor(topology.idp.subdomain),
           missing: missingOrcid(),
         })) {
+          console.log(`  ${line}`);
+        }
+      }
+      if (problems.some((problem) => /GITHUB_TOKEN/.test(problem))) {
+        console.log('');
+        for (const line of tokenInstructions({ repo: instance.content_repo })) {
           console.log(`  ${line}`);
         }
       }
