@@ -22,6 +22,18 @@ function contentTypeOf(response) {
   return (response.headers?.get?.('content-type') ?? '').split(';')[0].trim().toLowerCase();
 }
 
+// Relative IRIs are resolved against the document, per Turtle's base rules.
+// An absolute one is returned untouched: rewriting it would change the
+// identifier the issuer publishes.
+function resolveIri(value, base) {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return value;
+  try {
+    return new URL(value, base.replace(/#.*$/, '')).href;
+  } catch {
+    return null;
+  }
+}
+
 // Depth-limited walk for a key ending in `oidcIssuer`, accepting a bare string,
 // an array, or a node with @id/id.
 function findIssuer(node, depth = 0) {
@@ -62,14 +74,21 @@ export async function checkWebId(webid, { fetchImpl = fetch, timeoutMs = 15000 }
   }
 
   const body = await response.text();
-  let issuer = body.match(/oidcIssuer"?\s*[:>]?\s*["<]?(https?:\/\/[^\s"<>,;]+)/i)?.[1] ?? null;
+  // Turtle profiles commonly write the issuer as a relative IRI (`<../>`), and
+  // JSON-LD wraps it in a node, so resolve whatever is found against the
+  // document before using it.
+  let issuer = null;
+  const angle = body.match(/oidcIssuer"?\s*[:>]?\s*<([^>\s]+)>/i)?.[1];
+  const quoted = body.match(/oidcIssuer"?\s*[:>]?\s*"?(https?:\/\/[^\s"<>,;]+)/i)?.[1];
+  if (angle) issuer = resolveIri(angle, webid);
+  else if (quoted) issuer = quoted;
 
-  // JSON-LD wraps the value: "solid:oidcIssuer": { "@id": "…" } or ["…"].
   if (!issuer && contentType.includes('json')) {
     try {
-      issuer = findIssuer(JSON.parse(body));
+      const found = findIssuer(JSON.parse(body));
+      issuer = found ? resolveIri(found, webid) : null;
     } catch {
-      // Not parseable as JSON — the regex above is all we have.
+      // Not parseable as JSON — the matches above are all we have.
     }
   }
 

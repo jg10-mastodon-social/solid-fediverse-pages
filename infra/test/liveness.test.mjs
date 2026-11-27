@@ -65,6 +65,20 @@ test('a JSON-LD WebID with the issuer wrapped in a node is understood', async ()
   assert.equal(result.ok, true);
 });
 
+test('a relative oidcIssuer is resolved against the document', async () => {
+  const doc = `<#me> <http://www.w3.org/ns/solid/terms#oidcIssuer> <../> .`;
+  const seen = [];
+  const fetchImpl = async (url) => {
+    seen.push(url);
+    if (url.includes('openid-configuration')) return response('{"issuer":"https://pod.example/"}', { type: 'application/json' });
+    return response(doc);
+  };
+  const result = await checkWebId('https://pod.example/profile/card#me', { fetchImpl });
+  assert.equal(result.issuer, 'https://pod.example/');
+  assert.equal(result.ok, true);
+  assert.ok(seen.some((url) => url === 'https://pod.example/.well-known/openid-configuration'));
+});
+
 test('a network failure on the WebID itself is a clean result', async () => {
   const result = await checkWebId('https://x/#me', { fetchImpl: async () => { throw new Error('ENOTFOUND'); } });
   assert.equal(result.ok, false);
