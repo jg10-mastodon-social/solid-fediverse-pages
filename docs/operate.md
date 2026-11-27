@@ -303,7 +303,14 @@ node infra/apply.mjs --topology infra/topology.local.toml --scaffold ../wf-conte
 ```
 
 Copies `starter/`, replacing `{{instance}}`, `{{ldp}}`, `{{ap_actor}}` and
-friends with this instance's real values. Then:
+friends with this instance's real values, then runs `git init -b main`, stages
+everything and commits it — local, reversible, and the same command every time.
+(No git identity configured? It commits as the repository owner with GitHub's
+noreply address and says so; `git commit --amend --reset-author` fixes the author
+once you have one.)
+
+Pushing is the part that stays manual, because a repository is visible to other
+people:
 
 ```bash
 cd ../wf-content

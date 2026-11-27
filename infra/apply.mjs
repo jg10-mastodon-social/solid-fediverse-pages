@@ -22,6 +22,7 @@ import { buildPlan, planProblems, predictedUrls } from './lib/plan.mjs';
 import { ensureSecrets, loadState, saveState } from './lib/state.mjs';
 import { NetlifyClient, NetlifyError, repoRoot, netlifyBin } from './lib/netlify.mjs';
 import { deployProject } from './lib/deploy.mjs';
+import { initAndCommit } from './lib/git-scaffold.mjs';
 import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 import { loadLocalEnv } from './lib/local-env.mjs';
 import { tokenInstructions } from './lib/github-token.mjs';
@@ -186,6 +187,22 @@ function scaffold(target, topology, urls, { force }) {
   return { destination, written, values };
 }
 
+// The local commit is automatic: it is reversible and nobody should have to type
+// it. Creating the repository is not — that is visible to other people.
+async function commitScaffold(destination, instance) {
+  const owner = String(instance.content_repo ?? '').split('/')[0];
+  try {
+    const git = await initAndCommit(destination, { owner });
+    if (!git.committed) {
+      console.log(`git: ${git.reason}`);
+      return;
+    }
+    console.log(`git: ${git.initialised ? 'initialised and committed' : 'committed'} ${git.sha}${git.identity ? ` as ${git.identity}` : ''}`);
+  } catch (error) {
+    console.log(`git: could not commit — ${error.message}`);
+  }
+}
+
 // --- main -----------------------------------------------------------------
 
 async function main() {
@@ -238,6 +255,7 @@ async function main() {
     if (options.scaffold) {
       const result = scaffold(options.scaffold, topology, urls, { force: options.force });
       console.log(`\nscaffolded ${result.written} files into ${result.destination}`);
+      await commitScaffold(result.destination, instance);
     }
     return;
   }
@@ -405,9 +423,9 @@ another subdomain in the topology rather than letting the tool suffix it.`);
   if (options.scaffold) {
     const result = scaffold(options.scaffold, topology, urls, { force: options.force });
     console.log(`\nscaffolded ${result.written} files into ${result.destination}`);
+    await commitScaffold(result.destination, instance);
     console.log('next:');
     console.log(`  cd ${result.destination}`);
-    console.log('  git init -b main && git add -A && git commit -m "instance content"');
     console.log(`  gh repo create ${instance.content_repo} --private --source=. --push`);
     console.log('  # then re-run apply so the LDP builds against a repo that has a first commit');
   } else {

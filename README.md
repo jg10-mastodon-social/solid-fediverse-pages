@@ -55,7 +55,9 @@ Three things cannot be automated, and the tool says so rather than pretending:
 then confirm it with
   `node infra/setup.mjs --check-github`.
 - **The first push of the content repo.** `apply --scaffold <dir>` writes the
-  pages; creating the GitHub repo and pushing is `gh repo create … --push`.
+  pages and makes the initial local commit; creating the GitHub repo and pushing
+  it is `gh repo create … --private --push`, which is visible to other people and
+  so is not automatic.
 
 ## Quick start
 
