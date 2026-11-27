@@ -7,20 +7,36 @@
 // request, that the token in hand is valid, actually sees the content repo, and
 // still has write access — the three ways this breaks in practice.
 
-export function tokenInstructions({ repo = '<owner>/<repo>' } = {}) {
+// The token form accepts prefill through query parameters: name, description,
+// target owner, expiry in days, and per-permission values. Repository selection
+// is the one field it cannot prefill, so that stays a single manual choice.
+// https://docs.github.com/en/enterprise-cloud@latest/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens
+export function tokenUrl({ repo = '', instance = '' } = {}) {
+  const [owner] = String(repo).split('/');
+  const params = new URLSearchParams();
+  params.set('name', instance ? `${instance} ldp` : 'ldp');
+  params.set('description', 'Contents read and write on the content repo');
+  if (owner) params.set('target_name', owner);
+  params.set('expires_in', '90');
+  params.set('contents', 'write');
+  return `https://github.com/settings/personal-access-tokens/new?${params.toString()}`;
+}
+
+export function tokenInstructions({ repo = '<owner>/<repo>', instance = '' } = {}) {
   return [
     'GitHub token for the LDP',
     '',
     `The LDP reads ${repo} and commits drafts through the GitHub API, so it needs`,
-    'a token with Contents: read and write. The repo can be private — that is the',
-    'preferred setting, because drafts are branches and a public repo would publish',
-    'unfinished pages.',
+    'a token with Contents: read and write. Keep the repo private: drafts are',
+    'branches, so a public repo would publish unfinished pages.',
     '',
-    '1. Open https://github.com/settings/personal-access-tokens/new',
-    '2. Repository access: "Only select repositories" → ' + repo,
-    '3. Permissions → Repository permissions → Contents: Read and write',
-    '4. Set an expiry you are willing to rotate on, then generate the token',
-    '5. Put it in infra/local.env as GITHUB_TOKEN=… (or export GITHUB_TOKEN)',
+    'Open this — the name, expiry and permission are already filled in:',
+    '',
+    `  ${tokenUrl({ repo, instance })}`,
+    '',
+    `1. Repository access: "Only select repositories" → ${repo}`,
+    '2. Generate token, then put it in infra/local.env as GITHUB_TOKEN=…',
+    '   (or export GITHUB_TOKEN)',
     '',
     'Then: node infra/setup.mjs --check-github',
     '',

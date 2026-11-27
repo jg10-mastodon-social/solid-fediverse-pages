@@ -24,7 +24,7 @@ import { LOCAL_ENV_PATH, envFileTemplate, loadLocalEnv, readEnvFile } from './li
 import { PROJECT_KEYS, defaultContentRepo, defaultSubdomain } from './lib/instance-defaults.mjs';
 import { buildStatus } from './lib/status.mjs';
 import { NetlifyClient } from './lib/netlify.mjs';
-import { checkGithubRepo, tokenInstructions } from './lib/github-token.mjs';
+import { checkGithubRepo, tokenInstructions, tokenUrl } from './lib/github-token.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -153,7 +153,11 @@ async function writeForm(options, parsed) {
   } else {
     writeFileSync(
       LOCAL_ENV_PATH,
-      envFileTemplate({ redirectUri, sandbox: options.sandbox }),
+      envFileTemplate({
+        redirectUri,
+        sandbox: options.sandbox,
+        tokenLink: tokenUrl({ repo: parsed.instance?.content_repo, instance: parsed.instance?.name }),
+      }),
       { mode: 0o600 },
     );
     chmodSync(LOCAL_ENV_PATH, 0o600);
@@ -194,7 +198,7 @@ async function checkGithubOnly(options, parsed) {
   const token = process.env.GITHUB_TOKEN ?? '';
 
   if (!token) {
-    for (const line of tokenInstructions({ repo })) console.log(line);
+    for (const line of tokenInstructions({ repo, instance: parsed.instance?.name })) console.log(line);
     process.exit(1);
   }
 
@@ -320,18 +324,23 @@ async function resolvesElsewhere(subdomain) {
 // Creates the file if needed and appends any key that is neither in it nor in
 // the environment. Existing values are never touched, so re-running the wizard
 // cannot blank a credential someone just filled in.
-function ensureCredentialsFile({ redirectUri, sandbox }) {
+function ensureCredentialsFile({ redirectUri, sandbox, tokenLink }) {
   const fromFile = readEnvFile();
   const missing = ['ORCID_CLIENT_ID', 'ORCID_CLIENT_SECRET', 'GITHUB_TOKEN']
     .filter((key) => !fromFile[key] && !process.env[key]);
 
   if (!existsSync(LOCAL_ENV_PATH)) {
-    writeFileSync(LOCAL_ENV_PATH, envFileTemplate({ redirectUri, sandbox }), { mode: 0o600 });
+    writeFileSync(LOCAL_ENV_PATH, envFileTemplate({ redirectUri, sandbox, tokenLink }), { mode: 0o600 });
     chmodSync(LOCAL_ENV_PATH, 0o600);
     return { created: true, missing };
   }
   if (missing.length > 0) {
-    appendFileSync(LOCAL_ENV_PATH, `\n${missing.map((key) => `${key}=`).join('\n')}\n`, { mode: 0o600 });
+    const lines = missing.map((key) => (
+      key === 'GITHUB_TOKEN' && tokenLink
+        ? `# Create it here (name, expiry and permission prefilled):\n# ${tokenLink}\nGITHUB_TOKEN=`
+        : `${key}=`
+    ));
+    appendFileSync(LOCAL_ENV_PATH, `\n${lines.join('\n')}\n`, { mode: 0o600 });
   }
   return { created: false, missing };
 }
@@ -420,7 +429,11 @@ async function interactive(options, parsed, text) {
   const redirectUri = redirectUriFor(written.idp?.subdomain ?? '');
   console.log(`\nwrote ${options.target}`);
 
-  const { missing } = ensureCredentialsFile({ redirectUri, sandbox: options.sandbox });
+  const { missing } = ensureCredentialsFile({
+    redirectUri,
+    sandbox: options.sandbox,
+    tokenLink: tokenUrl({ repo: written.instance?.content_repo, instance: written.instance?.name }),
+  });
   if (missing.length > 0) errands({ redirectUri, missing });
 
   console.log(`\nnext:\n  node infra/setup.mjs --status\n  node infra/apply.mjs --topology ${options.target}`);

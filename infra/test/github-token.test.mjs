@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkGithubRepo, tokenInstructions } from '../lib/github-token.mjs';
+import { checkGithubRepo, tokenInstructions, tokenUrl } from '../lib/github-token.mjs';
 
 function response(body, { status = 200, expiry = null } = {}) {
   return {
@@ -70,10 +70,27 @@ test('a missing token or a repo that is not owner/name fails early, without a re
   assert.equal(called, false);
 });
 
-test('the instructions name the token page, the repo and the permission', () => {
-  const text = tokenInstructions({ repo: 'jg10/wf-content' }).join('\n');
-  assert.match(text, /personal-access-tokens\/new/);
-  assert.match(text, /jg10\/wf-content/);
-  assert.match(text, /Contents: Read and write/);
+test('the token link prefills the fields GitHub allows', () => {
+  const url = new URL(tokenUrl({ repo: 'jg10-mastodon-social/wf-content', instance: 'water-futures' }));
+  assert.equal(url.origin + url.pathname, 'https://github.com/settings/personal-access-tokens/new');
+  assert.equal(url.searchParams.get('name'), 'water-futures ldp');
+  assert.equal(url.searchParams.get('target_name'), 'jg10-mastodon-social');
+  assert.equal(url.searchParams.get('expires_in'), '90');
+  assert.equal(url.searchParams.get('contents'), 'write');
+  assert.match(url.searchParams.get('description'), /read and write/);
+});
+
+test('the token link survives a repo with no owner and no instance name', () => {
+  const url = new URL(tokenUrl({ repo: '' }));
+  assert.equal(url.searchParams.has('target_name'), false);
+  assert.equal(url.searchParams.get('name'), 'ldp');
+});
+
+test('the instructions carry the prefilled link, the repo choice and the check', () => {
+  const text = tokenInstructions({ repo: 'jg10/wf-content', instance: 'wf' }).join('\n');
+  assert.match(text, /personal-access-tokens\/new\?/);
+  assert.match(text, /name=wf\+ldp/);
+  assert.match(text, /Only select repositories" → jg10\/wf-content/);
+  assert.match(text, /Contents: read and write/);
   assert.match(text, /--check-github/);
 });

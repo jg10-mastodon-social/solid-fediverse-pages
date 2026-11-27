@@ -53,7 +53,7 @@ export function missingFrom(keys, environment = process.env) {
   return keys.filter((key) => !environment[key]);
 }
 
-export function envFileTemplate({ redirectUri, sandbox = false }) {
+export function envFileTemplate({ redirectUri, sandbox = false, tokenLink = '' }) {
   const issuer = sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
   return `# Credentials for this instance. 0600, never committed.
 #
@@ -74,6 +74,7 @@ ORCID_CLIENT_SECRET=
 # needs a token even when the repo is public: reads are authenticated and the
 # draft branches would otherwise be world-readable. A fine-grained token with
 # "Contents: read and write" on the content repo only is enough.
+${tokenLink ? `# Create it here (name, expiry and permission prefilled):\n# ${tokenLink}` : '# Create one at https://github.com/settings/personal-access-tokens/new'}
 GITHUB_TOKEN=
 `;
 }

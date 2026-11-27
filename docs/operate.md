@@ -118,6 +118,10 @@ do is prove the one you have is usable, in a single request:
 node infra/setup.mjs --check-github
 ```
 
+The link it prints is prefilled — name, expiry and the `Contents: read and write`
+permission come from the topology, so the only manual choice left is "Only select
+repositories", which GitHub does not accept as a query parameter.
+
 It reports one of four outcomes — alive and writable (with the expiry date GitHub
 sent back), rejected (401), not visible to this token (404, i.e. the wrong repo
 or the wrong scope), or readable but not writable. The last one matters: the LDP

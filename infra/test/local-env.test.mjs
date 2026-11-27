@@ -49,5 +49,14 @@ test('the form template carries the redirect URI and empty values', () => {
   assert.match(text, /^ORCID_CLIENT_ID=$/m);
   assert.match(text, /^ORCID_CLIENT_SECRET=$/m);
   assert.match(text, /^GITHUB_TOKEN=$/m);
+  assert.match(text, /personal-access-tokens\/new/);
   assert.match(text, /0600/);
+});
+
+test('a prefilled token link replaces the bare token page in the template', () => {
+  const link = 'https://github.com/settings/personal-access-tokens/new?name=wf+ldp&contents=write';
+  const text = envFileTemplate({ redirectUri: 'https://wf-id.netlify.app/orcid/cb', tokenLink: link });
+  assert.match(text, /Create it here/);
+  assert.ok(text.includes(link));
+  assert.match(text, /^GITHUB_TOKEN=$/m);
 });

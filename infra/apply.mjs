@@ -227,7 +227,7 @@ async function main() {
       }
       if (problems.some((problem) => /GITHUB_TOKEN/.test(problem))) {
         console.log('');
-        for (const line of tokenInstructions({ repo: instance.content_repo })) {
+        for (const line of tokenInstructions({ repo: instance.content_repo, instance: instance.name })) {
           console.log(`  ${line}`);
         }
       }
