@@ -9,22 +9,23 @@ import { existsSync, readFileSync } from 'node:fs';
 import { parseToml } from './toml.mjs';
 import { loadState } from './state.mjs';
 import { checkOrcidClient, checkWebId } from './liveness.mjs';
+import { normalizeIssuer, trustedIssuers } from './issuers.mjs';
 import { checkGithubRepo } from './github-token.mjs';
 import { missingOrcid } from './orcid.mjs';
 import { NetlifyClient } from './netlify.mjs';
 
 const TIMEOUT = 12000;
 
-async function head(url, init = {}) {
+async function head(fetchImpl, url, init = {}) {
   try {
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT) });
+    const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(TIMEOUT) });
     return { ok: response.ok, status: response.status, response };
   } catch (error) {
     return { ok: false, status: 0, error: error.message };
   }
 }
 
-export async function buildStatus({ topologyPath, sandbox = false, netlify = true }) {
+export async function buildStatus({ topologyPath, sandbox = false, netlify = true, fetchImpl = fetch }) {
   const items = [];
   const add = (state, label, detail, fix) => items.push({ state, label, detail, fix });
   const todo = (label, detail, fix) => add('todo', label, detail, fix);
@@ -51,11 +52,8 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
   // The pod trusts any issuer; AP and hooks only trust the ones named here. An
   // owner WebID from a different IdP reads fine and then cannot act, so the
   // mismatch is reported before a deploy rather than at first use.
-  const idpUrl = (state.urls?.idp ?? `https://${topology.idp?.subdomain ?? ''}.netlify.app`).replace(/\/+$/, '');
-  const trusted = new Set([
-    idpUrl,
-    ...(instance.whitelisted_issuers ?? []).map((item) => String(item).trim().replace(/\/+$/, '')).filter(Boolean),
-  ]);
+  const idpUrl = state.urls?.idp ?? `https://${topology.idp?.subdomain ?? ''}.netlify.app`;
+  const trusted = new Set(trustedIssuers({ idpUrl, extra: instance.whitelisted_issuers ?? [] }));
 
   good('topology', `${topologyPath} parses (${name})`);
 
@@ -72,16 +70,16 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
   // The four network answers are independent, so they run together.
   const orcidMissing = missingOrcid();
   const probes = await Promise.all([
-    ...webids.map((webid) => checkWebId(webid)),
+    ...webids.map((webid) => checkWebId(webid, { fetchImpl })),
     orcidMissing.length > 0
       ? Promise.resolve(null)
       : checkOrcidClient({
         clientId: process.env.ORCID_CLIENT_ID,
         clientSecret: process.env.ORCID_CLIENT_SECRET,
         issuer: sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org',
-      }),
+      }, { fetchImpl }),
     process.env.GITHUB_TOKEN
-      ? checkGithubRepo({ token: process.env.GITHUB_TOKEN, repo: instance.content_repo })
+      ? checkGithubRepo({ token: process.env.GITHUB_TOKEN, repo: instance.content_repo }, { fetchImpl })
       : Promise.resolve(null),
     netlify
       ? (async () => {
@@ -103,13 +101,15 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
     }
     good('owner webid', `${webid} — issuer ${result.issuer ?? 'unknown'}`);
 
-    const issuer = (result.issuer ?? '').replace(/\/+$/, '');
-    if (issuer && !trusted.has(issuer)) {
+    // Compare loosely, but suggest the issuer exactly as the document resolved
+    // it: that string is what the token's `iss` will be, and the services
+    // compare it literally.
+    if (result.issuer && !trusted.has(normalizeIssuer(result.issuer))) {
       add(
         'bad',
         'owner issuer',
-        `${issuer} is not trusted: only ${idpUrl} (and instance.whitelisted_issuers) is, so AP and hooks will refuse this WebID`,
-        `node infra/setup.mjs --set 'instance.whitelisted_issuers=["${issuer}"]'`,
+        `${result.issuer} is not trusted: only ${idpUrl} (and instance.whitelisted_issuers) is, so AP and hooks will refuse this WebID`,
+        `node infra/setup.mjs --set 'instance.whitelisted_issuers=["${result.issuer}"]'`,
       );
     }
   }
@@ -153,10 +153,10 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
 
   const urls = state.urls ?? {};
   const [idp, ldp, ap, hooks] = await Promise.all([
-    urls.idp ? head(`${urls.idp}/.well-known/openid-configuration`) : Promise.resolve({ status: 0 }),
-    urls.ldp ? head(`${urls.ldp}/`) : Promise.resolve({ status: 0 }),
-    urls.ap ? head(urls.ap) : Promise.resolve({ status: 0 }),
-    urls.hooks ? head(urls.hooks) : Promise.resolve({ status: 0 }),
+    urls.idp ? head(fetchImpl, `${urls.idp}/.well-known/openid-configuration`) : Promise.resolve({ status: 0 }),
+    urls.ldp ? head(fetchImpl, `${urls.ldp}/`) : Promise.resolve({ status: 0 }),
+    urls.ap ? head(fetchImpl, urls.ap) : Promise.resolve({ status: 0 }),
+    urls.hooks ? head(fetchImpl, urls.hooks) : Promise.resolve({ status: 0 }),
   ]);
 
   if (idp.ok) good('idp', `${urls.idp} answers discovery`);

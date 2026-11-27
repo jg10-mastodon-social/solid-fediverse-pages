@@ -171,8 +171,13 @@ async function main() {
   );
   check(Boolean(ldpEnv.GITHUB_TOKEN), 'ldp: GITHUB_TOKEN is set (no API read works without it)');
 
+  const extraIssuers = instance.whitelisted_issuers ?? [];
   const apEnv = await envOf('ap');
-  check(apEnv.WHITELISTED_ISSUERS === urls.idp, 'ap: trusts only the instance IdP', apEnv.WHITELISTED_ISSUERS ?? '(unset)');
+  check(
+    trustsOnly(apEnv.WHITELISTED_ISSUERS, { idpUrl: urls.idp, extra: extraIssuers }),
+    'ap: trusts the instance IdP and nothing unlisted',
+    apEnv.WHITELISTED_ISSUERS ?? '(unset)',
+  );
   check(apEnv.SOLID_STORAGE_BASE_URL === `${urls.ldp}/`, 'ap: storage base is the LDP', apEnv.SOLID_STORAGE_BASE_URL ?? '(unset)');
 
   const hooksEnv = await envOf('hooks');
@@ -181,7 +186,11 @@ async function main() {
     'hooks: config URL points at the LDP',
     hooksEnv.WEBHOOK_CONFIG_URL ?? '(unset)',
   );
-  check(hooksEnv.WHITELISTED_ISSUERS === urls.idp, 'hooks: trusts only the instance IdP', hooksEnv.WHITELISTED_ISSUERS ?? '(unset)');
+  check(
+    trustsOnly(hooksEnv.WHITELISTED_ISSUERS, { idpUrl: urls.idp, extra: extraIssuers }),
+    'hooks: trusts the instance IdP and nothing unlisted',
+    hooksEnv.WHITELISTED_ISSUERS ?? '(unset)',
+  );
 
   const failed = checks.filter((item) => !item.ok);
   console.log(`\n${checks.length - failed.length}/${checks.length} checks passed`);
