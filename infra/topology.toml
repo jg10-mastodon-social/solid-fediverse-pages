@@ -29,6 +29,12 @@ content_branch = "main"
 # infra/local.env) rather than pasting it here.
 github_token = "env:GITHUB_TOKEN"
 
+# Extra issuers whose tokens the pod and actor trust, beyond this instance's own
+# IdP. Needed when an owner WebID is issued elsewhere: the AP and hooks verify
+# the token issuer, so a WebID from another IdP is only usable if that IdP is
+# listed here. Empty means "only this instance's IdP".
+whitelisted_issuers = []
+
 # Netlify team slug. Leave empty to use the first team the CLI is logged in to.
 team = ""
 

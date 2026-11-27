@@ -50,11 +50,19 @@ export function buildPlan({ topology, urls, secrets, environment = {} }) {
   const ap = urls.ap;
   const hooks = urls.hooks;
 
+  // The pod itself verifies any issuer and gates writes on OWNER_WEBIDS, but AP
+  // and hooks check the issuer against this list, so an owner WebID issued by a
+  // different IdP needs that IdP named in the topology.
+  const extraIssuers = (topology.instance.whitelisted_issuers ?? [])
+    .map((item) => String(item).trim())
+    .filter(Boolean);
+  const trustedIssuers = [idp, ...extraIssuers].join(',');
+
   const env = {
     idp: [
       { key: 'ISSUER', value: idp },
       { key: 'WEBID', value: `${idp}/webid` },
-      { key: 'WHITELISTED_ISSUERS', value: idp },
+      { key: 'WHITELISTED_ISSUERS', value: trustedIssuers },
       { key: 'ORCID_CLIENT_ID', value: resolve(topology.idp.orcid_client_id ?? '') },
       { key: 'ORCID_CLIENT_SECRET', value: resolve(topology.idp.orcid_client_secret ?? ''), secret: true },
       { key: 'JWKS', value: secrets.idp.JWKS, secret: true },
@@ -71,7 +79,7 @@ export function buildPlan({ topology, urls, secrets, environment = {} }) {
     ap: [
       { key: 'ISSUER', value: ap },
       { key: 'WEBID', value: `${ap}/webid` },
-      { key: 'WHITELISTED_ISSUERS', value: idp },
+      { key: 'WHITELISTED_ISSUERS', value: trustedIssuers },
       { key: 'SOLID_STORAGE_BASE_URL', value: `${ldp}/` },
       { key: 'SEND_TO_URL', value: `${ap}/outbox` },
       { key: 'ADMIN_WEBID', value: ownerWebids[0] ?? '' },
@@ -81,7 +89,7 @@ export function buildPlan({ topology, urls, secrets, environment = {} }) {
     hooks: [
       { key: 'ISSUER', value: hooks },
       { key: 'WEBID', value: `${hooks}/webid` },
-      { key: 'WHITELISTED_ISSUERS', value: idp },
+      { key: 'WHITELISTED_ISSUERS', value: trustedIssuers },
       { key: 'WEBHOOK_CONFIG_URL', value: `${ldp}/settings/webhooks.ttl` },
       { key: 'HANDLER_BASE_URL', value: `${hooks}/#handlers` },
       { key: 'SEND_TO_URL', value: `${hooks}/webhook` },

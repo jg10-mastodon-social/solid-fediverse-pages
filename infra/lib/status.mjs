@@ -46,6 +46,16 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
   const instance = topology.instance ?? {};
   const name = instance.name ?? '(unnamed)';
   const webids = instance.owner_webids ?? [];
+  const state = loadState(name);
+
+  // The pod trusts any issuer; AP and hooks only trust the ones named here. An
+  // owner WebID from a different IdP reads fine and then cannot act, so the
+  // mismatch is reported before a deploy rather than at first use.
+  const idpUrl = (state.urls?.idp ?? `https://${topology.idp?.subdomain ?? ''}.netlify.app`).replace(/\/+$/, '');
+  const trusted = new Set([
+    idpUrl,
+    ...(instance.whitelisted_issuers ?? []).map((item) => String(item).trim().replace(/\/+$/, '')).filter(Boolean),
+  ]);
 
   good('topology', `${topologyPath} parses (${name})`);
 
@@ -87,8 +97,21 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
   let cursor = 0;
   for (const webid of webids) {
     const result = probes[cursor++];
-    if (result.ok) good('owner webid', `${webid} — issuer ${result.issuer ?? 'unknown'}`);
-    else add('bad', 'owner webid', `${webid} — ${result.problems?.join('; ') ?? result.reason}`, 'fix instance.owner_webids');
+    if (!result.ok) {
+      add('bad', 'owner webid', `${webid} — ${result.problems?.join('; ') ?? result.reason}`, 'fix instance.owner_webids');
+      continue;
+    }
+    good('owner webid', `${webid} — issuer ${result.issuer ?? 'unknown'}`);
+
+    const issuer = (result.issuer ?? '').replace(/\/+$/, '');
+    if (issuer && !trusted.has(issuer)) {
+      add(
+        'bad',
+        'owner issuer',
+        `${issuer} is not trusted: only ${idpUrl} (and instance.whitelisted_issuers) is, so AP and hooks will refuse this WebID`,
+        `node infra/setup.mjs --set 'instance.whitelisted_issuers=["${issuer}"]'`,
+      );
+    }
   }
 
   const orcid = probes[cursor++];
@@ -105,9 +128,10 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
     todo('github token', 'GITHUB_TOKEN is empty', 'node infra/setup.mjs --check-github');
   } else if (github.ok) {
     good('github token', `${github.repo} ${github.reason}`);
+  } else if (github.missingRepo) {
+    add('bad', 'github token', github.reason, `gh repo create ${instance.content_repo} --private`);
   } else {
-    const state = /not visible|rejected/.test(github.reason) ? 'bad' : 'todo';
-    add(state, 'github token', github.reason, 'node infra/setup.mjs --check-github');
+    add('bad', 'github token', github.reason, 'node infra/setup.mjs --check-github');
   }
 
   const account = probes[cursor++];
@@ -120,7 +144,6 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
   }
 
   // Everything past here needs the projects to exist.
-  const state = loadState(name);
   const created = Object.keys(state.sites ?? {}).length === 4;
   if (!created) {
     todo('projects', 'not created', `node infra/apply.mjs --topology ${topologyPath}`);

@@ -96,6 +96,23 @@ test('the LDP token is marked secret and a missing one stops apply', () => {
   assert.ok(problems.some((p) => /ldp: GITHUB_TOKEN is empty/.test(p)), problems.join('|'));
 });
 
+test('extra issuers are added to the ones AP and hooks trust', () => {
+  const built = plan({
+    instance: { ...topology.instance, whitelisted_issuers: ['https://other.example/'] },
+  });
+  const envOf = (key) => Object.fromEntries(
+    built.projects.find((p) => p.key === key).env.map((i) => [i.key, i.value]),
+  );
+  assert.equal(envOf('ap').WHITELISTED_ISSUERS, 'https://wf-id.netlify.app,https://other.example/');
+  assert.equal(envOf('hooks').WHITELISTED_ISSUERS, 'https://wf-id.netlify.app,https://other.example/');
+});
+
+test('with no extra issuers the instance IdP is the only one trusted', () => {
+  const built = plan();
+  const ap = built.projects.find((p) => p.key === 'ap');
+  assert.equal(ap.env.find((i) => i.key === 'WHITELISTED_ISSUERS').value, 'https://wf-id.netlify.app');
+});
+
 test('a complete topology has no problems', () => {
   assert.deepEqual(planProblems({ topology, plan: plan() }), []);
 });

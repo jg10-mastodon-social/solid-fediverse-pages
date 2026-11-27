@@ -25,6 +25,10 @@ repository.
   tokens from any issuer and gates writes on `writeWebIds.length > 0 && …`, so
   an empty list means anyone with a Solid login can PUT. `apply` refuses to run
   empty and `doctor` fails on it.
+- **AP and hooks trust only the IdP plus `instance.whitelisted_issuers`.** The
+  pod verifies any issuer and gates writes on `OWNER_WEBIDS`; the other two check
+  `payload.iss`. An owner WebID minted by a different IdP can read and cannot
+  act until that IdP is listed. `setup --status` reports the mismatch.
 - **The LDP is authenticated, not anonymous.** It reads and commits through the
   GitHub API with `GITHUB_TOKEN` (contents: read and write), so a token is
   required even for a public repo — and drafts are branches, so keep the content

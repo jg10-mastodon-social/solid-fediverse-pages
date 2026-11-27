@@ -68,7 +68,11 @@ export async function checkGithubRepo(
 
     if (response.status === 401) return { ok: false, reason: 'GitHub rejected the token (401)' };
     if (response.status === 404) {
-      return { ok: false, reason: `${repo} is not visible to this token (404: wrong repo, or the token is scoped to something else)` };
+      return {
+        ok: false,
+        reason: `${repo} is not visible to this token (404: it does not exist yet, the name is wrong, or the token is scoped elsewhere)`,
+        missingRepo: true,
+      };
     }
     if (!response.ok) return { ok: false, reason: `unexpected response: HTTP ${response.status}` };
 

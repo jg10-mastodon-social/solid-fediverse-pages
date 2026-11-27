@@ -150,6 +150,21 @@ variables are absent. There is one copy of that text, in
 
 Add `.local.toml` to your `.gitignore` if you keep secrets in it.
 
+### Owner WebIDs from another IdP
+
+`solid-github-netlify` verifies any Solid-OIDC issuer and grants writes by WebID
+equality, so an owner WebID from a different IdP works for the pod. The AP and
+hooks are stricter: they reject a token whose `iss` is not the instance IdP or
+one of `instance.whitelisted_issuers`, which is how `--status` reports
+
+```
+✗ owner issuer  https://pod.example is not trusted: only https://wf-id.netlify.app …
+```
+
+Adding the issuer is one line, and it is also the one place where an external
+identity broadens who can authenticate to the AP. Prefer an owner WebID minted by
+this instance's own IdP once one exists, and drop the extra issuer then.
+
 ## Apply
 
 ```bash
