@@ -71,7 +71,7 @@ node infra/apply.mjs --topology infra/topology.local.toml \
 # locally with the CLI. --no-deploy stops after configuration.
 cd ../water-futures-content && git init -b main && git add -A \
   && git commit -m "instance content" \
-  && gh repo create <owner>/<repo> --public --source=. --push
+  && gh repo create <owner>/<repo> --private --source=. --push
 cd - && node infra/apply.mjs --topology infra/topology.local.toml
 
 node infra/doctor.mjs --topology infra/topology.local.toml

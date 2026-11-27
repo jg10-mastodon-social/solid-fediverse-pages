@@ -191,12 +191,14 @@ friends with this instance's real values. Then:
 ```bash
 cd ../wf-content
 git init -b main && git add -A && git commit -m "instance content"
-gh repo create <owner>/<name> --public --source=. --push
+gh repo create <owner>/<name> --private --source=. --push
 ```
 
-The content repository is public because the LDP's read path is unauthenticated
-by design; a private repo would need a GitHub credential in the function and a
-rethink of public reads.
+The content repository is private. The LDP's read path is authenticated — it
+calls the GitHub API with `GITHUB_TOKEN` for every read and every commit — and
+drafts are `<page>-draft` branches, so a public repo would publish unfinished
+pages alongside finished ones. Public *reads* of the published site come from the
+LDP's own origin, not from GitHub.
 
 ## Doctor
 
