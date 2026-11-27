@@ -22,7 +22,8 @@ import { buildPlan, planProblems, predictedUrls } from './lib/plan.mjs';
 import { ensureSecrets, loadState, saveState } from './lib/state.mjs';
 import { NetlifyClient, NetlifyError, repoRoot, netlifyBin } from './lib/netlify.mjs';
 import { deployProject } from './lib/deploy.mjs';
-import { instructions, loadOrcidEnv, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
+import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
+import { loadLocalEnv } from './lib/local-env.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -188,7 +189,7 @@ function scaffold(target, topology, urls, { force }) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  loadOrcidEnv();
+  loadLocalEnv();
   const topology = applyOverrides(loadTopology(options.topology), options);
   const { instance } = topology;
 

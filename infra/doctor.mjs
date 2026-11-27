@@ -169,6 +169,7 @@ async function main() {
     'ldp: GITHUB_REPO is the content repo',
     ldpEnv.GITHUB_REPO ?? '(unset)',
   );
+  check(Boolean(ldpEnv.GITHUB_TOKEN), 'ldp: GITHUB_TOKEN is set (no API read works without it)');
 
   const apEnv = await envOf('ap');
   check(apEnv.WHITELISTED_ISSUERS === urls.idp, 'ap: trusts only the instance IdP', apEnv.WHITELISTED_ISSUERS ?? '(unset)');

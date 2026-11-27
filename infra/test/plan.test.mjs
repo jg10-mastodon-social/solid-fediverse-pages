@@ -8,6 +8,7 @@ const topology = {
     name: 'wf',
     content_repo: 'jg10/wf-content',
     content_branch: 'main',
+    github_token: 'env:GITHUB_TOKEN',
     team: 'example',
     owner_webids: ['https://wf-id.netlify.app/profile/0000-0002#me'],
     installation_id: '12345',
@@ -21,7 +22,7 @@ const topology = {
 function plan(overrides = {}) {
   const { secrets } = ensureSecrets();
   const urls = predictedUrls(topology);
-  const env = { ORCID_CLIENT_ID: 'APP-1', ORCID_CLIENT_SECRET: 's3cret' };
+  const env = { ORCID_CLIENT_ID: 'APP-1', ORCID_CLIENT_SECRET: 's3cret', GITHUB_TOKEN: 'ghp_x' };
   return buildPlan({ topology: { ...topology, ...overrides }, urls, secrets, environment: env });
 }
 
@@ -43,6 +44,7 @@ test('environment mirrors the dependency order: idp -> ldp -> ap -> hooks', () =
   assert.equal(env.idp.ISSUER, 'https://wf-id.netlify.app');
   assert.equal(env.idp.ORCID_CLIENT_ID, 'APP-1', 'env: references read the environment');
   assert.equal(env.ldp.GITHUB_REPO, 'jg10/wf-content');
+  assert.equal(env.ldp.GITHUB_TOKEN, 'ghp_x', 'the LDP reads through the API');
   assert.equal(env.ap.SOLID_STORAGE_BASE_URL, 'https://wf-pod.netlify.app/');
   assert.equal(env.ap.WHITELISTED_ISSUERS, 'https://wf-id.netlify.app');
   assert.equal(env.hooks.WEBHOOK_CONFIG_URL, 'https://wf-pod.netlify.app/settings/webhooks.ttl');
@@ -75,8 +77,23 @@ test('a missing installation id is not a problem: manual deploys are the default
 
 test('a missing installation id is not a problem: manual deploys are the default', () => {
   const bare = { ...topology, instance: { ...topology.instance, installation_id: '' } };
-  const built = buildPlan({ topology: bare, urls: predictedUrls(topology), secrets: ensureSecrets().secrets, environment: { ORCID_CLIENT_ID: 'APP-1', ORCID_CLIENT_SECRET: 's3cret' } });
+  const built = buildPlan({ topology: bare, urls: predictedUrls(topology), secrets: ensureSecrets().secrets, environment: { ORCID_CLIENT_ID: 'APP-1', ORCID_CLIENT_SECRET: 's3cret', GITHUB_TOKEN: 'ghp_x' } });
   assert.deepEqual(planProblems({ topology: bare, plan: built }), []);
+});
+
+test('the LDP token is marked secret and a missing one stops apply', () => {
+  const built = plan();
+  const ldp = built.projects.find((p) => p.key === 'ldp');
+  assert.equal(ldp.env.find((i) => i.key === 'GITHUB_TOKEN').secret, true);
+
+  const noToken = buildPlan({
+    topology,
+    urls: predictedUrls(topology),
+    secrets: ensureSecrets().secrets,
+    environment: { ORCID_CLIENT_ID: 'APP-1', ORCID_CLIENT_SECRET: 's3cret' },
+  });
+  const problems = planProblems({ topology, plan: noToken });
+  assert.ok(problems.some((p) => /ldp: GITHUB_TOKEN is empty/.test(p)), problems.join('|'));
 });
 
 test('a complete topology has no problems', () => {

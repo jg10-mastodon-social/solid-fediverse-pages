@@ -62,6 +62,10 @@ export function buildPlan({ topology, urls, secrets, environment = {} }) {
     ldp: [
       { key: 'GITHUB_REPO', value: contentRepo },
       { key: 'GITHUB_REF', value: branch },
+      // The LDP reads and commits through the GitHub API, so it always needs a
+      // token: reads are authenticated, and drafts are branches — a public repo
+      // would expose unpublished pages.
+      { key: 'GITHUB_TOKEN', value: resolve(topology.instance.github_token ?? ''), secret: true },
       { key: 'OWNER_WEBIDS', value: ownerWebids.join(',') },
     ],
     ap: [
@@ -140,9 +144,19 @@ export function planProblems({ topology, plan }) {
     problems.push('idp: ORCID_CLIENT_SECRET is empty (set ORCID_CLIENT_SECRET in the environment)');
   }
 
+  const ldp = plan.projects.find((project) => project.key === 'ldp');
+  const githubToken = ldp?.env.find((item) => item.key === 'GITHUB_TOKEN');
+  if (githubToken && !githubToken.value) {
+    problems.push(
+      'ldp: GITHUB_TOKEN is empty: the LDP reads the content repo and commits drafts through the GitHub API, so it needs a token even for a public repo',
+    );
+  }
+
   for (const project of plan.projects) {
     const blank = project.env
-      .filter((item) => !item.value && !(project.key === 'idp' && item.key.startsWith('ORCID_')))
+      .filter((item) => !item.value
+        && !(project.key === 'idp' && item.key.startsWith('ORCID_'))
+        && !(project.key === 'ldp' && item.key === 'GITHUB_TOKEN'))
       .map((item) => item.key);
     if (blank.length > 0) {
       problems.push(`${project.key}: ${blank.join(', ')} resolved to an empty value`);

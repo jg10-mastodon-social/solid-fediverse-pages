@@ -22,6 +22,13 @@ name = "water-futures"
 content_repo = "jg10-mastodon-social/water-futures-content"
 content_branch = "main"
 
+# GitHub token the LDP reads and commits with. Fine-grained, "Contents: read and
+# write" on the content repo only. Not a public-repo concession: the LDP talks to
+# the API for every read, and drafts are branches, so a public repo would make
+# unpublished pages world-readable. Set GITHUB_TOKEN (or write it into
+# infra/local.env) rather than pasting it here.
+github_token = "env:GITHUB_TOKEN"
+
 # Netlify team slug. Leave empty to use the first team the CLI is logged in to.
 team = ""
 

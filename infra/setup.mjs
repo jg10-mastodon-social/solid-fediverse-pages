@@ -5,7 +5,7 @@
 //   (no flags)     interactive prompts, with the ORCID instructions printed first
 //   --set k=v      non-interactive, values on the command line
 //   --set-stdin    non-interactive, values on stdin (keeps secrets out of ps)
-//   --form         write infra/orcid.local.env for you to fill in by hand
+//   --form         write infra/local.env for you to fill in by hand
 //
 // Checks: owner WebIDs must resolve, serve RDF and advertise an issuer whose
 // discovery answers; an ORCID client pair is tested against the real token
@@ -19,14 +19,8 @@ import { createInterface } from 'node:readline/promises';
 import { parseToml } from './lib/toml.mjs';
 import { setTomlValue } from './lib/topology-edit.mjs';
 import { checkOrcidClient, checkOrcidReachable, checkWebId } from './lib/liveness.mjs';
-import {
-  ORCID_ENV_PATH,
-  envFileTemplate,
-  instructions,
-  loadOrcidEnv,
-  missingOrcid,
-  redirectUriFor,
-} from './lib/orcid.mjs';
+import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
+import { LOCAL_ENV_PATH, envFileTemplate, loadLocalEnv } from './lib/local-env.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -75,8 +69,8 @@ be supplied without appearing in the process list:
 
   printf 'idp.orcid_client_secret=%s\\n' "$SECRET" | node infra/setup.mjs --set-stdin
 
---form writes infra/orcid.local.env (0600, git-ignored) with the redirect URI in
-a comment and two empty values, for a human to fill in. apply reads it
+--form writes infra/local.env (0600, git-ignored) with the redirect URI in a
+comment and the values blank, for a human to fill in. apply reads it
 automatically, so nothing has to be exported or typed again.
 
 --check-orcid validates the pair currently visible to the environment or that
@@ -179,30 +173,33 @@ async function validateWebIds(webids) {
 
 async function writeForm(options, parsed) {
   const redirectUri = redirectUriFor(parsed.idp?.subdomain ?? '<idp subdomain>');
-  if (existsSync(ORCID_ENV_PATH) && !options.force) {
-    console.log(`${ORCID_ENV_PATH} already exists (use --force to overwrite)`);
+  if (existsSync(LOCAL_ENV_PATH) && !options.force) {
+    console.log(`${LOCAL_ENV_PATH} already exists (use --force to overwrite)`);
   } else {
     writeFileSync(
-      ORCID_ENV_PATH,
+      LOCAL_ENV_PATH,
       envFileTemplate({ redirectUri, sandbox: options.sandbox }),
       { mode: 0o600 },
     );
-    chmodSync(ORCID_ENV_PATH, 0o600);
-    console.log(`wrote ${ORCID_ENV_PATH} (0600)`);
+    chmodSync(LOCAL_ENV_PATH, 0o600);
+    console.log(`wrote ${LOCAL_ENV_PATH} (0600)`);
   }
   console.log(`\nredirect URI: ${redirectUri}`);
-  console.log('fill in the two values, then:');
+  console.log('fill in the ORCID pair and GITHUB_TOKEN, then:');
   console.log('  node infra/setup.mjs --check-orcid');
   console.log('  node infra/apply.mjs --topology infra/topology.local.toml');
 }
 
 async function checkOrcidOnly(options, parsed) {
-  const { applied } = loadOrcidEnv();
-  if (applied.length > 0) console.log(`read ${applied.join(', ')} from ${ORCID_ENV_PATH}`);
+  const { applied } = loadLocalEnv();
+  if (applied.length > 0) console.log(`read ${applied.join(', ')} from ${LOCAL_ENV_PATH}`);
   const missing = missingOrcid();
   if (missing.length > 0) {
     logInstructions(parsed, options.sandbox, missing);
     process.exit(1);
+  }
+  if (!process.env.GITHUB_TOKEN) {
+    console.log('note: GITHUB_TOKEN is not set yet; the LDP needs it to read the content repo');
   }
 
   const issuer = options.sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
@@ -285,6 +282,9 @@ async function applySets(options, parsed, assignments) {
     console.log('');
     logInstructions(updated, options.sandbox, missingOrcid());
     console.log('\nThen: node infra/setup.mjs --form, or --set-stdin with the values.');
+  }
+  if (!process.env.GITHUB_TOKEN) {
+    console.log('note: GITHUB_TOKEN is not set — the LDP commits to the content repo with it');
   }
 
   console.log(`next:\n  node infra/apply.mjs --dry-run --topology ${options.target}\n  node infra/apply.mjs --topology ${options.target}`);
@@ -384,7 +384,7 @@ function effectiveOrcid(text) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  loadOrcidEnv();
+  loadLocalEnv();
 
   const { text, parsed } = loadTopology(options.target, options.from);
 

@@ -14,7 +14,8 @@ infra/state/*.json
 infra/topology.local.toml
 infra/topology.*.local.toml
 
-# ORCID client credentials, filled in by hand via `setup.mjs --form`.
+# Credentials (ORCID pair, GitHub token), filled in by hand via `setup.mjs --form`.
+infra/local.env
 infra/orcid.local.env
 
 # Scaffolded content repos are written outside this tree by default.

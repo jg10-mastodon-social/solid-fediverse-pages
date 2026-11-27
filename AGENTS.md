@@ -25,6 +25,10 @@ repository.
   tokens from any issuer and gates writes on `writeWebIds.length > 0 && …`, so
   an empty list means anyone with a Solid login can PUT. `apply` refuses to run
   empty and `doctor` fails on it.
+- **The LDP is authenticated, not anonymous.** It reads and commits through the
+  GitHub API with `GITHUB_TOKEN` (contents: read and write), so a token is
+  required even for a public repo — and drafts are branches, so keep the content
+  repo private. `apply` refuses to run when it resolves empty.
 - **Secrets live in `infra/state/<instance>.json`**, 0600 and git-ignored:
   `JWKS` for idp and ap, `ACTOR_KEY_ENCRYPTION_KEY` for ap. They are generated
   once and reused, so destroy → apply keeps identity. Never move them into the
@@ -39,7 +43,7 @@ npm test                                            # TOML reader + plan derivat
 node infra/apply.mjs --dry-run --topology infra/topology.local.toml
 node infra/setup.mjs                                # interactive config + liveness
 node infra/setup.mjs --set key=value [...]          # same, no prompts (agents/scripts)
-node infra/setup.mjs --form                         # write infra/orcid.local.env to fill in
+node infra/setup.mjs --form                         # write infra/local.env to fill in
 node infra/setup.mjs --check-orcid                  # verify the ORCID pair (exit 1 if bad)
 node infra/apply.mjs --topology infra/topology.local.toml [--no-deploy] [--link-repo] [--scaffold DIR]
 node infra/deploy-one.mjs <idp|ldp|ap|hooks> [--build-only]

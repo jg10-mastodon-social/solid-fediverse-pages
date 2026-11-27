@@ -65,10 +65,16 @@ node infra/setup.mjs --form
 node infra/setup.mjs --check-orcid     # exit 1 if missing or rejected
 ```
 
-`--form` writes `infra/orcid.local.env` (0600, git-ignored) with the redirect URI
-in a comment and the two values empty. That is the convenient handover: nobody
-types a secret into a command line or a chat, and `apply` reads the file
-automatically — an export still wins if both are present.
+`--form` writes `infra/local.env` (0600, git-ignored) with the redirect URI in a
+comment and the values empty — the ORCID pair and `GITHUB_TOKEN`. That is the
+convenient handover: nobody types a secret into a command line or a chat, and
+`apply` reads the file automatically — an export still wins if both are present.
+
+`GITHUB_TOKEN` is not optional. The LDP reads the content repo and commits drafts
+through the GitHub API, so it needs a token even when the repo is public; and
+because drafts live on `<page>-draft` branches, a public repo would make
+unpublished pages readable. Give it a fine-grained token with `Contents: read
+and write` on the content repo, and keep that repo private.
 
 ### ORCID instructions, in both flows
 
