@@ -163,6 +163,11 @@ async function deployViaProot({ project, site, token, log, install, buildOnly })
     'PREFIX="$(npm config get prefix 2>/dev/null)"',
     'CLI_JS="$PREFIX/lib/node_modules/netlify-cli/bin/run.js"',
     'if [ -f "$CLI_JS" ] && command -v node >/dev/null 2>&1; then CLI="node $CLI_JS"; else echo "(no netlify-cli in the container; using npx — install once with: npm i -g netlify-cli@27.20.1)"; CLI="npx --yes --prefer-offline netlify-cli@27.20.1"; fi',
+    // Bundling has to happen here: `deploy --no-build` uploads a prebuilt edge
+    // bundle and will not produce one. The site's identity is unset for the build
+    // so the CLI cannot fetch the site environment, where secrets come back as
+    // `****` and would replace the values the build needs.
+    '(unset NETLIFY_SITE_ID NETLIFY_AUTH_TOKEN; $CLI build --offline)',
     ...(args ? [`$CLI ${args}`] : ['echo built in proot']),
   ].join(' && ');
 

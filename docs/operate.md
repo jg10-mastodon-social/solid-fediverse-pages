@@ -373,7 +373,11 @@ uses the request origin, so one of them is wrong.
 Deploying now deletes `src/base-url.ts` before running the build, so the build
 has to write this instance's origin — and deletes `.netlify/edge-functions-dist`,
 because `deploy --no-build` uploads a prebuilt bundle as-is and a stale one
-silently wins over a fresh build. If a site was deployed before that change
+silently wins over a fresh build.
+
+The bundle itself is produced by `netlify build --offline` before the deploy. The
+offline flag is not incidental: a normal build resolves the site's environment over
+the API, where secrets are `****`, and ap's identity script parses `JWKS` from it. If a site was deployed before that change
 and its `/actors` lists `<some-other-host>/…`, it needs one redeploy.
 
 ## The ACL is seeded once, by design
