@@ -67,6 +67,9 @@ export function buildPlan({ topology, urls, secrets, environment = {} }) {
       { key: 'WEBID', value: `${idp}/webid` },
       { key: 'WHITELISTED_ISSUERS', value: trustedIssuers },
       { key: 'ORCID_ISSUER', value: orcidIssuer },
+      // The IdP's own default is 60 s; anything slower than a fast desktop
+      // exchange then fails. The topology may override it.
+      { key: 'CODE_TTL_SECONDS', value: String(topology.idp?.code_ttl_seconds ?? 300) },
       { key: 'ORCID_CLIENT_ID', value: resolve(topology.idp.orcid_client_id ?? '') },
       { key: 'ORCID_CLIENT_SECRET', value: resolve(topology.idp.orcid_client_secret ?? ''), secret: true },
       { key: 'JWKS', value: secrets.idp.JWKS, secret: true },

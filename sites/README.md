@@ -21,6 +21,11 @@ In `ap` and `hooks`, `WHITELISTED_ISSUERS` in `[context.dev.environment]` points
 at the IdP's dev port (3011) rather than at itself, which is what the deployed
 instances do.
 
+Two small changes, both in `idp`. The authorization code's lifetime is read from
+`CODE_TTL_SECONDS` (default 300 s) instead of the hardcoded 60 s in
+`src/handlers/callback.ts`: a minute is shorter than a slow client exchange, and
+shorter than someone copying the redirect URL to finish a test by hand.
+
 One addition, in `idp`: `public/index.html` is a landing page for the issuer's
 origin. Without it `/` is a Netlify 404, which is where a login test lands (its
 redirect URI is the IdP's root, since nothing else is deployed to receive a code),

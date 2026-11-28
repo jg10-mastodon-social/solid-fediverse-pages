@@ -196,3 +196,26 @@ test('the exchange carries a DPoP proof the token endpoint can verify', async ()
   );
   assert.equal(ok, true, 'the proof signature verifies against its own jwk');
 });
+
+test('a caller can register its own loopback redirect for an end-to-end run', async () => {
+  const registered = [];
+  const redirectUri = 'http://127.0.0.1:41234/callback';
+  const login = await startLogin({
+    idpUrl: IDP,
+    discovery,
+    redirectUri,
+    fetchImpl: async (url, init) => {
+      if (String(url) === discovery.registration_endpoint) {
+        registered.push(JSON.parse(init.body));
+        return json({ client_id: 'client-local' }, 201);
+      }
+      return json({}, 404);
+    },
+  });
+
+  assert.equal(login.ok, true);
+  assert.deepEqual(registered[0].redirect_uris, [redirectUri]);
+  const url = new URL(login.authorize);
+  assert.equal(url.searchParams.get('redirect_uri'), redirectUri);
+  assert.equal(login.redirectUri, redirectUri);
+});

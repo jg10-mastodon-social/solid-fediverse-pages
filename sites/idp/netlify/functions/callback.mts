@@ -17,6 +17,9 @@ export default async (req: Request) => {
     orcidRedirectUri,
     orcidClient: await getOrcidClient(),
     exchangeOrcidCode: (await import('../../src/orcidOIDC.js')).exchangeOrcidCode,
+    // The code used to live for 60 s, which is shorter than a slow mobile
+    // exchange and shorter than a person can copy a URL and act on it.
+    codeTtlSeconds: Number(process.env.CODE_TTL_SECONDS ?? 300) || 300,
   })
   return handler(req)
 }

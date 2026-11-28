@@ -36,12 +36,13 @@ async function jsonRequest(url, init, fetchImpl) {
 // Dynamic client registration, then an authorization request the IdP will accept.
 // The redirect URI is the IdP's own root: the point of the test is to see a code
 // arrive there, and nothing else is deployed to receive one.
-export async function startLogin({ idpUrl, fetchImpl = fetch, discovery }) {
+export async function startLogin({ idpUrl, fetchImpl = fetch, discovery, redirectUri: requested }) {
   const doc = discovery;
   if (!doc?.authorization_endpoint) return { ok: false, problems: ['discovery has no authorization_endpoint'] };
   if (!doc?.registration_endpoint) return { ok: false, problems: ['discovery has no registration_endpoint'] };
 
-  const redirectUri = `${idpUrl.replace(/\/+$/u, '')}/`;
+  // A local listener for an end-to-end run; the IdP's own root otherwise.
+  const redirectUri = requested ?? `${idpUrl.replace(/\/+$/u, '')}/`;
   let registered;
   try {
     registered = await jsonRequest(doc.registration_endpoint, {
