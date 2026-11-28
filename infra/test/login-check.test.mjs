@@ -155,3 +155,37 @@ test('a token response without an id_token cannot name a WebID', async () => {
   assert.equal(result.ok, false);
   assert.match(result.problems.join(' '), /no id_token sub/);
 });
+
+test('the exchange carries a DPoP proof the token endpoint can verify', async () => {
+  let proof;
+  const result = await exchangeCode(
+    { discovery, clientId: 'client-1', verifier: 'v', code: 'c', redirectUri: `${IDP}/` },
+    {
+      fetchImpl: async (url, init) => {
+        proof = init.headers.dpop;
+        return json({ access_token: 'at', id_token: idToken('0000-0002-1825-0097') });
+      },
+    },
+  );
+  assert.equal(result.ok, true);
+
+  const [header, payload, signature] = proof.split('.');
+  const decodedHeader = JSON.parse(Buffer.from(header, 'base64url').toString('utf8'));
+  const decodedPayload = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  assert.equal(decodedHeader.typ, 'dpop+jwt');
+  assert.equal(decodedHeader.alg, 'ES256');
+  assert.equal(decodedHeader.jwk.crv, 'P-256');
+  assert.equal(decodedPayload.htm, 'POST');
+  assert.equal(decodedPayload.htu, discovery.token_endpoint);
+  assert.ok(decodedPayload.jti && decodedPayload.iat);
+
+  const { createPublicKey, verify } = await import('node:crypto');
+  const publicKey = createPublicKey({ key: decodedHeader.jwk, format: 'jwk' });
+  const ok = verify(
+    'sha256',
+    Buffer.from(`${header}.${payload}`),
+    { key: publicKey, dsaEncoding: 'ieee-p1363' },
+    Buffer.from(signature, 'base64url'),
+  );
+  assert.equal(ok, true, 'the proof signature verifies against its own jwk');
+});

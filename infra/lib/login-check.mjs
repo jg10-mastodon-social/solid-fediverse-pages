@@ -9,7 +9,7 @@
 // Before that boundary everything is checkable: the IdP answers discovery, names
 // itself as the issuer, publishes a signing key, and has a live callback route.
 
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 
 export function pkce() {
   const verifier = base64url(randomBytes(32));
@@ -79,11 +79,33 @@ export async function startLogin({ idpUrl, fetchImpl = fetch, discovery }) {
   return { ok: true, problems: [], authorize: url.href, clientId, state, verifier, redirectUri };
 }
 
+// Solid-OIDC, not plain OAuth: the token endpoint wants a DPoP proof, and the
+// access token it returns is bound to that proof's key. One ES256 key per
+// exchange is enough — nothing here reuses the token.
+export function dpopProof({ key, htu, htm = 'POST' }) {
+  const header = { alg: 'ES256', typ: 'dpop+jwt', jwk: key.jwk };
+  const payload = {
+    jti: randomUUID(),
+    htm,
+    htu,
+    iat: Math.floor(Date.now() / 1000),
+  };
+  const input = `${base64url(Buffer.from(JSON.stringify(header)))}.${base64url(Buffer.from(JSON.stringify(payload)))}`;
+  const signature = sign('sha256', Buffer.from(input), { key: key.privateKey, dsaEncoding: 'ieee-p1363' });
+  return `${input}.${base64url(signature)}`;
+}
+
+export function dpopKey() {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  return { privateKey, publicKey, jwk: publicKey.export({ format: 'jwk' }) };
+}
+
 // Completes the flow with the code the browser carries. The PKCE verifier is the
 // one /authorize chose, so this is only possible for the request that produced the
 // code — which is why the caller stores it.
 export async function exchangeCode({ discovery, clientId, verifier, code, redirectUri }, { fetchImpl = fetch } = {}) {
   if (!discovery?.token_endpoint) return { ok: false, problems: ['discovery has no token_endpoint'] };
+  const key = dpopKey();
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
     code,
@@ -96,7 +118,11 @@ export async function exchangeCode({ discovery, clientId, verifier, code, redire
   try {
     response = await fetchImpl(discovery.token_endpoint, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        accept: 'application/json',
+        dpop: dpopProof({ key, htu: discovery.token_endpoint }),
+      },
       body,
       signal: AbortSignal.timeout(15000),
     });
