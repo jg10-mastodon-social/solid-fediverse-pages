@@ -23,11 +23,12 @@ function json(body, status = 200) {
 }
 
 // Options as an object, because RequestInit is not enumerable.
-function stub({ doc = discovery, keys = [{ kid: 'k1', alg: 'ES256', kty: 'EC' }], callback = 400, register = { client_id: 'client-1' }, registerStatus = 201 } = {}) {
+function stub({ doc = discovery, keys = [{ kid: 'k1', alg: 'ES256', kty: 'EC' }], callback = 400, landing = 200, register = { client_id: 'client-1' }, registerStatus = 201 } = {}) {
   return async (url, init) => {
     const href = String(url);
     if (href === `${IDP}/.well-known/openid-configuration`) return json(doc);
     if (href === `${IDP}/.well-known/jwks.json`) return json({ keys });
+    if (href === `${IDP}/`) return json({}, landing);
     if (href === `${IDP}/orcid/cb`) return json({}, callback);
     if (href === `${IDP}/register` && init?.method === 'POST') return json(register, registerStatus);
     return json({}, 404);
@@ -80,6 +81,12 @@ test('a key set without a kid fails', async () => {
   const result = await checkLogin({ idpUrl: IDP, fetchImpl: stub({ keys: [{ kty: 'EC' }] }) });
   assert.equal(result.ok, false);
   assert.match(result.problems.join(' '), /no key with a kid/);
+});
+
+test('a 404 landing page is reported, since that is where a login ends', async () => {
+  const result = await checkLogin({ idpUrl: IDP, fetchImpl: stub({ landing: 404 }) });
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join(' '), /the landing page is missing/);
 });
 
 test('a 404 callback means the route never deployed', async () => {

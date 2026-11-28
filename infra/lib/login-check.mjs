@@ -214,6 +214,14 @@ export async function checkLogin({ idpUrl, fetchImpl = fetch, timeoutMs = 15000 
     }
   }
 
+  // The test's redirect target. A 404 here is not a broken callback, but it is
+  // where the browser lands, so it is checked too.
+  const landing = await get(`${origin}/`, { method: 'GET' });
+  if (landing) {
+    facts.landing = landing.status;
+    if (landing.status === 404) problems.push(`${origin}/ is 404: the landing page is missing, so a login ends on an empty page`);
+  }
+
   const callback = await get(`${origin}/orcid/cb`, { method: 'GET' });
   if (callback) {
     facts.callback = callback.status;

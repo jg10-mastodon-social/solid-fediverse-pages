@@ -499,6 +499,7 @@ async function checkLoginOnly(options, parsed) {
   line(mark(result.facts.issuer, 'discovery'), 'discovery', result.facts.issuer ? `issuer ${result.facts.issuer}` : 'not read');
   line(mark(result.facts.keys, 'jwks'), 'jwks', result.facts.keys ? `${result.facts.keys} key(s), ${result.facts.alg ?? 'no alg'}` : 'not read');
   line(mark(result.facts.callback, 'callback'), 'callback', result.facts.callback ? `HTTP ${result.facts.callback}` : 'not read');
+  line(mark(result.facts.landing, 'landing'), 'landing', result.facts.landing ? `HTTP ${result.facts.landing} at the redirect target` : 'not read');
 
   for (const problem of result.problems) console.log(`\n  ! ${problem}`);
 

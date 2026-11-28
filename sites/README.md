@@ -21,6 +21,12 @@ In `ap` and `hooks`, `WHITELISTED_ISSUERS` in `[context.dev.environment]` points
 at the IdP's dev port (3011) rather than at itself, which is what the deployed
 instances do.
 
+One addition, in `idp`: `public/index.html` is a landing page for the issuer's
+origin. Without it `/` is a Netlify 404, which is where a login test lands (its
+redirect URI is the IdP's root, since nothing else is deployed to receive a code),
+and a 404 there reads as a broken callback rather than a finished login. It is a
+local addition, not upstream.
+
 Nothing else is modified. Resist editing these directories: a change here is
 either an upstream contribution or a fork, and either way it should be visible
 as a diff against the recorded commit.
