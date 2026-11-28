@@ -144,6 +144,14 @@ function readStdin() {
   });
 }
 
+// The topology decides which ORCID the deployment talks to; --sandbox only
+// changes it when nothing is stated, so checks and deployment agree.
+function orcidIssuerFor(parsed, sandbox) {
+  const stated = (parsed?.idp?.orcid_issuer ?? '').trim();
+  if (stated) return stated;
+  return sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
+}
+
 function logInstructions(parsed, sandbox, missing) {
   const redirectUri = redirectUriFor(parsed.idp?.subdomain ?? '<idp subdomain>');
   for (const line of instructions({ redirectUri, sandbox, missing })) console.log(line);
@@ -195,7 +203,7 @@ async function checkOrcidOnly(options, parsed) {
     console.log('note: GITHUB_TOKEN is not set yet; check it with node infra/setup.mjs --check-github');
   }
 
-  const issuer = options.sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
+  const issuer = orcidIssuerFor(parsed, options.sandbox);
   const result = await checkOrcidClient({
     clientId: process.env.ORCID_CLIENT_ID,
     clientSecret: process.env.ORCID_CLIENT_SECRET,
@@ -224,6 +232,7 @@ async function checkGithubOnly(options, parsed) {
 async function applySets(options, parsed, assignments) {
   const { text } = loadTopology(options.target, options.from);
   let next = text;
+  if (options.sandbox) next = setTomlValue(next, 'idp', 'orcid_issuer', 'https://sandbox.orcid.org');
 
   for (const assignment of assignments) {
     const eq = assignment.indexOf('=');
@@ -374,7 +383,7 @@ function errands({ redirectUri, missing }) {
 }
 
 async function interactive(options, parsed, text) {
-  const issuer = options.sandbox ? 'https://sandbox.orcid.org' : 'https://orcid.org';
+  const issuer = orcidIssuerFor(parsed, options.sandbox);
   const reachable = await checkOrcidReachable({ issuer });
   console.log(reachable.ok
     ? `${issuer} reachable`
@@ -385,6 +394,8 @@ async function interactive(options, parsed, text) {
 
   try {
     const instance = parsed.instance ?? {};
+
+    if (options.sandbox) next = setTomlValue(next, 'idp', 'orcid_issuer', 'https://sandbox.orcid.org');
 
     const name = await ask(rl, 'Instance name', instance.name || 'my-instance');
     next = setTomlValue(next, 'instance', 'name', name);

@@ -134,6 +134,15 @@ commits drafts, so a read-only token breaks on the first publish rather than at
 deploy time. `--check-github` with no token printed the instructions instead of
 failing obscurely.
 
+### Which ORCID, and the sandbox default
+
+`sites/idp/src/config.ts` falls back to `https://sandbox.orcid.org` when
+`ORCID_ISSUER` is unset. The first deployment here did exactly that and paired
+production credentials with sandbox logins, which looks like a broken client.
+`[idp].orcid_issuer` in the topology is therefore always written into the
+environment by the plan; `setup --sandbox` sets it to the sandbox when you mean
+to test against one, and leaves it alone otherwise.
+
 ### Why the callback cannot be checked from a script
 
 ORCID compares the redirect URI only for a signed-in session, and nothing on the

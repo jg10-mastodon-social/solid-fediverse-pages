@@ -55,6 +55,11 @@ installation_id = ""
 # ORCID-backed Solid-OIDC issuer. WebIDs are <url>/profile/<orcid>#me.
 subdomain = "waterfutures-id"
 base = "sites/idp"
+# Which ORCID to sign people in through. The IdP falls back to the sandbox when
+# this is unset, which would pair real credentials with test logins, so it is
+# stated here and always deployed.
+orcid_issuer = "https://orcid.org"
+
 orcid_client_id = "env:ORCID_CLIENT_ID"
 orcid_client_secret = "env:ORCID_CLIENT_SECRET"
 

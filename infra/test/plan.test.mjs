@@ -96,6 +96,17 @@ test('the LDP token is marked secret and a missing one stops apply', () => {
   assert.ok(problems.some((p) => /ldp: GITHUB_TOKEN is empty/.test(p)), problems.join('|'));
 });
 
+test('the ORCID issuer is always deployed, never left to the IdP default', () => {
+  const defaulted = plan();
+  const idp = defaulted.projects.find((p) => p.key === 'idp');
+  assert.equal(idp.env.find((i) => i.key === 'ORCID_ISSUER').value, 'https://orcid.org',
+    'the IdP falls back to the sandbox when this is unset');
+
+  const sandbox = plan({ idp: { ...topology.idp, orcid_issuer: 'https://sandbox.orcid.org' } });
+  const sandboxIdp = sandbox.projects.find((p) => p.key === 'idp');
+  assert.equal(sandboxIdp.env.find((i) => i.key === 'ORCID_ISSUER').value, 'https://sandbox.orcid.org');
+});
+
 test('extra issuers are added to the ones AP and hooks trust', () => {
   const built = plan({
     instance: { ...topology.instance, whitelisted_issuers: ['https://other.example/'] },

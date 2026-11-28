@@ -46,6 +46,9 @@ export function buildPlan({ topology, urls, secrets, environment = {} }) {
   };
 
   const idp = urls.idp;
+  // The IdP defaults to the ORCID sandbox when this is unset, which pairs
+  // production credentials with sandbox logins — so it is always written.
+  const orcidIssuer = (topology.idp?.orcid_issuer ?? '').trim() || 'https://orcid.org';
   const ldp = urls.ldp;
   const ap = urls.ap;
   const hooks = urls.hooks;
@@ -63,6 +66,7 @@ export function buildPlan({ topology, urls, secrets, environment = {} }) {
       { key: 'ISSUER', value: idp },
       { key: 'WEBID', value: `${idp}/webid` },
       { key: 'WHITELISTED_ISSUERS', value: trustedIssuers },
+      { key: 'ORCID_ISSUER', value: orcidIssuer },
       { key: 'ORCID_CLIENT_ID', value: resolve(topology.idp.orcid_client_id ?? '') },
       { key: 'ORCID_CLIENT_SECRET', value: resolve(topology.idp.orcid_client_secret ?? ''), secret: true },
       { key: 'JWKS', value: secrets.idp.JWKS, secret: true },
