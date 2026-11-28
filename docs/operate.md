@@ -362,6 +362,47 @@ Deletes only the projects recorded in state. The content repository is never
 touched. Secrets are kept so a later apply reproduces the same identity; add
 `--purge-secrets` when the instance is finished for good.
 
+## The ACL is seeded once, by design
+
+The pod writes its access policy from `OWNER_WEBIDS` on the first request that
+needs it, and never reconciles it afterwards:
+
+```
+loadEffectivePolicy() → loadPolicy(store) → null on the first request
+                      → bootstrapPolicy(store, ownerWebIds) → stored
+```
+
+That is deliberate. The ACL is the pod's data — rules an owner edits at runtime —
+not a projection of an environment variable. Reconciling it on every load would
+mean a deploy could silently rewrite who may write, which is precisely what an
+access control list exists to prevent. So `OWNER_WEBIDS` is a *seed*, not a live
+setting:
+
+- changing it on a running pod changes nothing, and a redeploy does not help;
+- to add an owner later, edit the ACL as an existing owner — `PUT /.acl`. The
+  owner override in `authorize.ts` allows ACL writes by any WebID in
+  `OWNER_WEBIDS`, including one added after the policy was seeded;
+- to start over, use a fresh instance (or a fresh ACL store).
+
+## End to end
+
+```bash
+node infra/e2e.mjs                                        # through this instance's IdP
+node infra/e2e.mjs --as https://pod.example/profile/card#me   # through that WebID's own IdP
+```
+
+It starts a loopback listener, registers a client, opens the browser, exchanges
+the code with a DPoP proof, and then exercises the pod as that identity: reads are
+public, so the evidence is `/.acl` answering 401 anonymously and 200 to a verified
+agent; an owner also gets a write, checked as a commit in `<page>-draft` on
+GitHub, and the branch is deleted afterwards.
+
+Nothing about this is specific to the ORCID issuer: `--as` resolves the WebID's
+`solid:oidcIssuer` and uses that IdP's discovery and registration endpoints. The
+first run used CommunitySolidServer with `token_endpoint_auth_method: none` and a
+WebID in `sub`, which is a different token shape from this repo's own issuer —
+both are handled.
+
 ## Erasing a test instance
 
 A plain `destroy` removes the four Netlify projects and keeps everything else —

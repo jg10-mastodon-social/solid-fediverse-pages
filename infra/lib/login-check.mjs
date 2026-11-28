@@ -150,23 +150,37 @@ export async function exchangeCode({ discovery, clientId, verifier, code, redire
     return { ok: false, problems: [`token endpoint ${response.status}: ${reason}`] };
   }
 
-  const orcid = parsed?.id_token ? subjectOf(parsed.id_token) : null;
-  if (!orcid) return { ok: false, problems: ['token response has no id_token sub'] };
+  // Two shapes in the wild: an IdP that mints WebIDs from a subject
+  // (<issuer>/profile/<sub>#me, as this repo's ORCID issuer does) and a Solid-OIDC
+  // provider that puts the WebID in a claim (CommunitySolidServer). Prefer the
+  // claim; fall back to the convention.
+  const claims = parsed?.id_token ? claimsOf(parsed.id_token) : null;
+  if (!claims) return { ok: false, problems: ['token response has no id_token'] };
+  // A provider may put the WebID in `sub` outright (CommunitySolidServer), which
+  // must not then be wrapped in this repo's /profile/<sub>#me convention.
+  const webid = claims.webid
+    ?? (claims.sub
+      ? (/^https?:\/\//u.test(claims.sub)
+        ? claims.sub
+        : `${String(discovery.issuer).replace(/\/+$/u, '')}/profile/${claims.sub}#me`)
+      : null);
+  if (!webid) return { ok: false, problems: ['id_token names neither a webid nor a sub'] };
 
   return {
     ok: true,
     key,
-    orcid,
-    webid: `${String(discovery.issuer).replace(/\/+$/u, '')}/profile/${orcid}#me`,
+    orcid: claims.sub ?? null,
+    webid,
     token: parsed.access_token,
   };
 }
 
-function subjectOf(jwt) {
+function claimsOf(jwt) {
   try {
     const payload = jwt.split('.')[1];
     const json = Buffer.from(payload.replace(/-/gu, '+').replace(/_/gu, '/'), 'base64').toString('utf8');
-    return JSON.parse(json).sub ?? null;
+    const claims = JSON.parse(json);
+    return { sub: claims.sub ?? null, webid: claims.webid ?? null };
   } catch {
     return null;
   }

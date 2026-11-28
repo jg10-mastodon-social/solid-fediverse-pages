@@ -160,7 +160,7 @@ test('a token response without an id_token cannot name a WebID', async () => {
     { fetchImpl: async () => json({ access_token: 'at' }) },
   );
   assert.equal(result.ok, false);
-  assert.match(result.problems.join(' '), /no id_token sub/);
+  assert.match(result.problems.join(' '), /no id_token/);
 });
 
 test('the exchange carries a DPoP proof the token endpoint can verify', async () => {
@@ -218,4 +218,26 @@ test('a caller can register its own loopback redirect for an end-to-end run', as
   const url = new URL(login.authorize);
   assert.equal(url.searchParams.get('redirect_uri'), redirectUri);
   assert.equal(login.redirectUri, redirectUri);
+});
+
+test('a Solid-OIDC provider that puts the WebID in a claim is understood', async () => {
+  const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const claims = `${b64({ alg: 'ES256' })}.${b64({ sub: 'abc123', webid: 'https://pod.example/profile/card#me' })}.sig`;
+  const result = await exchangeCode(
+    { discovery: { ...discovery, issuer: 'https://pod.example/' }, clientId: 'c', verifier: 'v', code: 'c', redirectUri: 'http://127.0.0.1/cb' },
+    { fetchImpl: async () => json({ access_token: 'at', id_token: claims }) },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.webid, 'https://pod.example/profile/card#me', 'the claim wins over the convention');
+});
+
+test('a provider whose sub is already a WebID is taken at its word', async () => {
+  const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const webid = 'https://pod.example/profile/card#me';
+  const claims = `${b64({ alg: 'ES256' })}.${b64({ sub: webid })}.sig`;
+  const result = await exchangeCode(
+    { discovery: { ...discovery, issuer: 'https://pod.example/' }, clientId: 'c', verifier: 'v', code: 'c', redirectUri: 'http://127.0.0.1/cb' },
+    { fetchImpl: async () => json({ access_token: 'at', id_token: claims }) },
+  );
+  assert.equal(result.webid, webid);
 });
