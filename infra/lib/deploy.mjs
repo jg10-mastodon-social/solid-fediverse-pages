@@ -65,6 +65,11 @@ async function deployNative({ project, site, token, netlifyBin, log, install, bu
 
   const env = deployEnvironment({ project, site, token });
 
+  // `base-url.ts` is generated from URL at build time, and a vendored checkout can
+  // ship one from someone else's deployment. Removing it forces the build to write
+  // this instance's origin instead of bundling the previous owner's.
+  rmSync(join(cwd, 'src', 'base-url.ts'), { force: true });
+
   // Build here, not through the CLI. `netlify build` and `netlify deploy` fetch
   // the site's environment over the API, and secrets come back masked (`****`),
   // which replaces the real values for the build. Any build command that parses a
@@ -112,6 +117,7 @@ async function deployViaProot({ project, site, token, log, install, buildOnly })
   const env = deployEnvironment({ project, site, token });
 
   mkdirSync(stage, { recursive: true });
+  rmSync(join(stage, 'src', 'base-url.ts'), { force: true });
   cpSync(source, stage, {
     recursive: true,
     filter: (path) => {

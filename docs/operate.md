@@ -362,6 +362,18 @@ Deletes only the projects recorded in state. The content repository is never
 touched. Secrets are kept so a later apply reproduces the same identity; add
 `--purge-secrets` when the instance is finished for good.
 
+## A generated base URL must not be inherited
+
+`sites/ap/src/base-url.ts` is generated from `URL` at build time and is
+git-ignored upstream, so a vendored copy can carry the *previous* deployment's
+origin. That is invisible until something compares domains: the edge functions
+(`/actors`, webfinger) use the generated value, while the serverless actor route
+uses the request origin, so one of them is wrong.
+
+Deploying now deletes `src/base-url.ts` before running the build, so the build
+has to write this instance's origin. If a site was deployed before that change
+and its `/actors` lists `<some-other-host>/…`, it needs one redeploy.
+
 ## The ACL is seeded once, by design
 
 The pod writes its access policy from `OWNER_WEBIDS` on the first request that
