@@ -16,7 +16,7 @@
 // changes the pod's configuration.
 
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseToml } from './lib/toml.mjs';
@@ -110,6 +110,17 @@ async function main() {
     });
     if (!token.ok) throw new Error(token.problems.join('; '));
     line('✓', 'token', token.webid);
+
+    // Kept for --smoke and for --status naming the identity: a token without the
+    // key it is bound to cannot make a DPoP request, so both are stored.
+    writeFileSync(join(here, '.login-token.json'), JSON.stringify({
+      webid: token.webid,
+      orcid: token.orcid,
+      token: token.token,
+      jwk: token.key.jwk,
+      privateJwk: token.key.privateKey.export({ format: 'jwk' }),
+      createdAt: new Date().toISOString(),
+    }, null, 2), { mode: 0o600 });
 
     if (expectedWebId && token.webid !== expectedWebId) {
       throw new Error(`logged in as ${token.webid}, which is not the requested ${expectedWebId}`);

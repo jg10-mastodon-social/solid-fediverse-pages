@@ -23,6 +23,7 @@ import { ensureSecrets, loadState, saveState } from './lib/state.mjs';
 import { NetlifyClient, NetlifyError, repoRoot, netlifyBin } from './lib/netlify.mjs';
 import { deployProject } from './lib/deploy.mjs';
 import { initAndCommit } from './lib/git-scaffold.mjs';
+import { closing } from './lib/closing.mjs';
 import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 import { loadLocalEnv } from './lib/local-env.mjs';
 import { tokenInstructions } from './lib/github-token.mjs';
@@ -412,13 +413,13 @@ another subdomain in the topology rather than letting the tool suffix it.`);
 
   saveState(state);
 
-  console.log(`\ninstance ${instance.name}`);
-  for (const project of plan.projects) {
-    console.log(`  ${project.key.padEnd(6)} ${urls[project.key]}`);
+  for (const line of closing({
+    instance: instance.name,
+    urls,
+    statePath: saveState(state),
+  })) {
+    console.log(line);
   }
-  console.log(`\nstate: ${saveState(state)}`);
-  console.log('check it: node infra/setup.mjs --status');
-  console.log('then test the login: node infra/setup.mjs --check-login --open');
 
   if (options.scaffold) {
     const result = scaffold(options.scaffold, topology, urls, { force: options.force });

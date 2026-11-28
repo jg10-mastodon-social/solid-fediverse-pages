@@ -24,6 +24,7 @@ import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 import { LOCAL_ENV_PATH, envFileTemplate, loadLocalEnv, readEnvFile } from './lib/local-env.mjs';
 import { PROJECT_KEYS, defaultContentRepo, defaultSubdomain } from './lib/instance-defaults.mjs';
 import { buildStatus } from './lib/status.mjs';
+import { closing } from './lib/closing.mjs';
 import { createPrivateKey } from 'node:crypto';
 import { checkLogin, exchangeCode } from './lib/login-check.mjs';
 import { commitExists, contentPath, draftBranch, draftPath, putPage } from './lib/smoke.mjs';
@@ -708,7 +709,29 @@ async function showStatus(options) {
     console.log(`\nnext: ${status.next.fix}`);
     process.exitCode = 1;
   } else {
-    console.log('\neverything checks out.');
+    const state = loadState(status.instance ?? '');
+    // A finished login leaves the WebID behind; naming it makes the next command
+    // the one that exercises *your* identity rather than a fresh one.
+    let signInAs;
+    if (existsSync(LOGIN_TOKEN)) {
+      try {
+        signInAs = JSON.parse(readFileSync(LOGIN_TOKEN, 'utf8')).webid;
+      } catch {
+        signInAs = undefined;
+      }
+    }
+    if (state.urls?.ldp) {
+      for (const line of closing({
+        instance: status.instance,
+        urls: state.urls,
+        statePath: join(here, 'state', `${status.instance}.json`),
+        signInAs,
+      })) {
+        console.log(line);
+      }
+    } else {
+      console.log('\neverything checks out.');
+    }
   }
 }
 
