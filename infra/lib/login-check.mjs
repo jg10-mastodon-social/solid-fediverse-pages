@@ -79,6 +79,64 @@ export async function startLogin({ idpUrl, fetchImpl = fetch, discovery }) {
   return { ok: true, problems: [], authorize: url.href, clientId, state, verifier, redirectUri };
 }
 
+// Completes the flow with the code the browser carries. The PKCE verifier is the
+// one /authorize chose, so this is only possible for the request that produced the
+// code — which is why the caller stores it.
+export async function exchangeCode({ discovery, clientId, verifier, code, redirectUri }, { fetchImpl = fetch } = {}) {
+  if (!discovery?.token_endpoint) return { ok: false, problems: ['discovery has no token_endpoint'] };
+  const body = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: redirectUri,
+    client_id: clientId,
+    code_verifier: verifier,
+  });
+
+  let response;
+  try {
+    response = await fetchImpl(discovery.token_endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body,
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
+    return { ok: false, problems: [`token endpoint did not answer: ${error.message}`] };
+  }
+
+  const text = await response.text();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // Reported as a non-JSON answer below.
+  }
+  if (!response.ok) {
+    const reason = parsed?.error_description ?? parsed?.error ?? text.slice(0, 120);
+    return { ok: false, problems: [`token endpoint ${response.status}: ${reason}`] };
+  }
+
+  const orcid = parsed?.id_token ? subjectOf(parsed.id_token) : null;
+  if (!orcid) return { ok: false, problems: ['token response has no id_token sub'] };
+
+  return {
+    ok: true,
+    orcid,
+    webid: `${String(discovery.issuer).replace(/\/+$/u, '')}/profile/${orcid}#me`,
+    token: parsed.access_token,
+  };
+}
+
+function subjectOf(jwt) {
+  try {
+    const payload = jwt.split('.')[1];
+    const json = Buffer.from(payload.replace(/-/gu, '+').replace(/_/gu, '/'), 'base64').toString('utf8');
+    return JSON.parse(json).sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function checkLogin({ idpUrl, fetchImpl = fetch, timeoutMs = 15000 } = {}) {
   const problems = [];
   const facts = {};
@@ -142,5 +200,5 @@ export async function checkLogin({ idpUrl, fetchImpl = fetch, timeoutMs = 15000 
     if (!login.ok) problems.push(...login.problems);
   }
 
-  return { ok: problems.length === 0, problems, facts, login };
+  return { ok: problems.length === 0, problems, facts, login, discovery };
 }

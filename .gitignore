@@ -20,3 +20,6 @@ infra/orcid.local.env
 
 # Scaffolded content repos are written outside this tree by default.
 /tmp/
+
+# PKCE verifier from a login test, kept until --finish uses it.
+infra/.login-check.json

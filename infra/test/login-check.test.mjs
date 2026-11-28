@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkLogin, pkce, startLogin } from '../lib/login-check.mjs';
+import { checkLogin, exchangeCode, pkce, startLogin } from '../lib/login-check.mjs';
 
 const IDP = 'https://wf-id.netlify.app';
 
@@ -108,4 +108,50 @@ test('an unreachable IdP fails without throwing', async () => {
   const result = await checkLogin({ idpUrl: IDP, fetchImpl: async () => { throw new Error('offline'); } });
   assert.equal(result.ok, false);
   assert.equal(result.login, null);
+});
+
+function idToken(sub) {
+  const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${b64({ alg: 'ES256' })}.${b64({ sub, iss: IDP })}.signature`;
+}
+
+test('the code exchange yields the WebID the IdP minted', async () => {
+  const result = await exchangeCode(
+    {
+      discovery,
+      clientId: 'client-1',
+      verifier: 'v',
+      code: 'c',
+      redirectUri: `${IDP}/`,
+    },
+    {
+      fetchImpl: async (url, init) => {
+        assert.equal(String(url), discovery.token_endpoint);
+        assert.match(String(init.body), /code_verifier=v/);
+        assert.match(String(init.body), /grant_type=authorization_code/);
+        return json({ access_token: 'at', id_token: idToken('0000-0002-1825-0097') });
+      },
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.orcid, '0000-0002-1825-0097');
+  assert.equal(result.webid, `${IDP}/profile/0000-0002-1825-0097#me`);
+});
+
+test('a rejected code is reported with the IdP’s own reason', async () => {
+  const result = await exchangeCode(
+    { discovery, clientId: 'client-1', verifier: 'v', code: 'stale', redirectUri: `${IDP}/` },
+    { fetchImpl: async () => json({ error: 'invalid_grant', error_description: 'code expired' }, 400) },
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join(' '), /code expired/);
+});
+
+test('a token response without an id_token cannot name a WebID', async () => {
+  const result = await exchangeCode(
+    { discovery, clientId: 'client-1', verifier: 'v', code: 'c', redirectUri: `${IDP}/` },
+    { fetchImpl: async () => json({ access_token: 'at' }) },
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join(' '), /no id_token sub/);
 });

@@ -12,7 +12,7 @@
 // endpoint. Neither is possible for the ORCID client to be *created* here — that
 // is a human consent form — so the instructions name the exact redirect URI.
 
-import { appendFileSync, chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
@@ -23,13 +23,14 @@ import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 import { LOCAL_ENV_PATH, envFileTemplate, loadLocalEnv, readEnvFile } from './lib/local-env.mjs';
 import { PROJECT_KEYS, defaultContentRepo, defaultSubdomain } from './lib/instance-defaults.mjs';
 import { buildStatus } from './lib/status.mjs';
-import { checkLogin } from './lib/login-check.mjs';
+import { checkLogin, exchangeCode } from './lib/login-check.mjs';
 import { openUrl } from './lib/open-url.mjs';
 import { loadState } from './lib/state.mjs';
 import { NetlifyClient } from './lib/netlify.mjs';
 import { checkGithubRepo, tokenInstructions, tokenUrl } from './lib/github-token.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const PENDING_LOGIN = join(here, '.login-check.json');
 
 function parseArgs(argv) {
   const options = {
@@ -46,6 +47,7 @@ function parseArgs(argv) {
     checkStatus: false,
     checkLogin: false,
     open: false,
+    finish: null,
   };
   for (let i = 0; i < argv.length; i += 1) {
     switch (argv[i]) {
@@ -62,6 +64,7 @@ function parseArgs(argv) {
       case '--status': options.checkStatus = true; break;
       case '--check-login': options.checkLogin = true; break;
       case '--open': options.open = true; break;
+      case '--finish': options.finish = argv[++i]; break;
       case '-h':
       case '--help':
         console.log(`Usage: node infra/setup.mjs [--topology FILE] [--from FILE] [--sandbox]
@@ -71,7 +74,7 @@ function parseArgs(argv) {
        node infra/setup.mjs --check-orcid
        node infra/setup.mjs --check-github
        node infra/setup.mjs --status
-       node infra/setup.mjs --check-login [--open]
+       node infra/setup.mjs --check-login [--open] [--finish URL]
 
 Interactive by default: prompts for each field, prints the ORCID instructions
 with this instance's redirect URI, checks owner WebIDs and the ORCID client, and
@@ -106,7 +109,12 @@ unfinished, so it works as a preflight in a script.
 to test. Once it is, the command verifies our half — discovery, issuer, signing
 key, callback route — registers a throwaway client, and starts a real
 authorization request (PKCE, state) against the IdP. Signing in is the test: the
-browser comes back with a code. --open skips the question, for agents.`);
+browser comes back with a code.
+
+--open skips the question, for agents. --finish URL completes the exchange with
+the URL the browser landed on and prints the WebID the IdP minted, which needs
+the PKCE verifier from the same run — it is kept in infra/.login-check.json
+until used.`);
         process.exit(0);
         break;
       default: throw new Error(`unknown argument ${argv[i]}`);
@@ -524,9 +532,52 @@ async function checkLoginOnly(options, parsed) {
     console.log(`what you should see: ORCID sends you back to the IdP, which forwards your`);
     console.log(`browser to ${result.login.redirectUri}?code=…&iss=…`);
     console.log('a code there means the whole chain worked: ORCID, the IdP, and its storage.');
+    console.log('');
+    console.log('to finish it and see the WebID, paste that URL:');
+    console.log(`  node infra/setup.mjs --finish '<the URL you landed on>'`);
+
+    // The verifier only exists in this process, so it is kept for --finish.
+    writeFileSync(PENDING_LOGIN, JSON.stringify({
+      clientId: result.login.clientId,
+      verifier: result.login.verifier,
+      redirectUri: result.login.redirectUri,
+      discovery: result.discovery,
+      createdAt: new Date().toISOString(),
+    }, null, 2), { mode: 0o600 });
   }
 
   if (!result.ok) process.exitCode = 1;
+}
+
+async function finishLogin(options) {
+  if (!existsSync(PENDING_LOGIN)) {
+    throw new Error('no pending login: run node infra/setup.mjs --check-login --open first');
+  }
+  const pending = JSON.parse(readFileSync(PENDING_LOGIN, 'utf8'));
+  let code;
+  try {
+    code = new URL(options.finish).searchParams.get('code');
+  } catch {
+    throw new Error(`--finish wants the URL the browser landed on, got ${options.finish}`);
+  }
+  if (!code) throw new Error('that URL has no code — it is the landing page, not the redirect');
+
+  const result = await exchangeCode({
+    discovery: pending.discovery,
+    clientId: pending.clientId,
+    verifier: pending.verifier,
+    code,
+    redirectUri: pending.redirectUri,
+  });
+  if (!result.ok) throw new Error(result.problems.join('; '));
+
+  rmSync(PENDING_LOGIN, { force: true });
+  console.log('login complete');
+  console.log(`  orcid  ${result.orcid}`);
+  console.log(`  webid  ${result.webid}`);
+  console.log('');
+  console.log('that WebID is this instance\'s identity for you. To let it write to the pod:');
+  console.log(`  node infra/setup.mjs --set 'instance.owner_webids=["${result.webid}"]'`);
 }
 
 async function showStatus(options) {
@@ -579,6 +630,11 @@ async function main() {
 
   if (options.checkStatus) {
     await showStatus(options);
+    return;
+  }
+
+  if (options.finish) {
+    await finishLogin(options);
     return;
   }
 
