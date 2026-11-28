@@ -1,0 +1,6 @@
+@prefix as: <https://www.w3.org/ns/activitystreams#> .
+
+# The actor's outbox. ActivityPub writes items here, one document per activity;
+# this file exists so the container is present before the first one arrives.
+<> a as:OrderedCollection ;
+   as:totalItems 0 .

@@ -183,7 +183,9 @@ function scaffold(target, topology, urls, { force }) {
   let written = 0;
 
   for (const file of walk(source)) {
-    const rel = relative(source, file);
+    // The path is substituted too, so the starter can ship per-actor collections
+    // ({{instance}}/outbox/…) that are named after the instance that creates them.
+    const rel = fill(relative(source, file), values);
     const to = join(destination, rel);
     mkdirSync(dirname(to), { recursive: true });
     if (TEXT_EXTENSIONS.has(extname(file))) {
