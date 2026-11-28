@@ -65,6 +65,9 @@ async function deployNative({ project, site, token, netlifyBin, log, install, bu
 
   const env = deployEnvironment({ project, site, token });
 
+  // A prebuilt edge bundle is uploaded as-is by `deploy --no-build`; drop it.
+  rmSync(join(cwd, '.netlify', 'edge-functions-dist'), { recursive: true, force: true });
+
   // `base-url.ts` is generated from URL at build time, and a vendored checkout can
   // ship one from someone else's deployment. Removing it forces the build to write
   // this instance's origin instead of bundling the previous owner's.
@@ -118,6 +121,9 @@ async function deployViaProot({ project, site, token, log, install, buildOnly })
 
   mkdirSync(stage, { recursive: true });
   rmSync(join(stage, 'src', 'base-url.ts'), { force: true });
+  // A prebuilt edge bundle in the stage is uploaded as-is by `deploy --no-build`,
+  // so a stale one keeps beating a fresh build. Start from source every time.
+  rmSync(join(stage, '.netlify'), { recursive: true, force: true });
   cpSync(source, stage, {
     recursive: true,
     filter: (path) => {
