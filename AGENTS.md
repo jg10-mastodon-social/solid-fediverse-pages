@@ -53,7 +53,7 @@ node infra/setup.mjs --check-orcid                  # verify the ORCID pair (exi
 node infra/setup.mjs --check-github                 # token alive, on the repo, writable, expiry
 node infra/setup.mjs --status                       # every step + the next command (exit 1 if unfinished)
 node infra/setup.mjs --check-login [--open]         # after the IdP deploys: chain + sign-in
-node infra/e2e.mjs [--add-owner]                     # login in-process, then a write to the pod
+node infra/e2e.mjs                                  # in-process login, then an authenticated read of the pod
 node infra/apply.mjs --topology infra/topology.local.toml [--no-deploy] [--link-repo] [--scaffold DIR]
 node infra/deploy-one.mjs <idp|ldp|ap|hooks> [--build-only]
 node infra/doctor.mjs --topology infra/topology.local.toml

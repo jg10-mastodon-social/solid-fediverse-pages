@@ -23,24 +23,23 @@ import { fileURLToPath } from 'node:url';
 import { parseToml } from './lib/toml.mjs';
 import { loadState } from './lib/state.mjs';
 import { loadLocalEnv } from './lib/local-env.mjs';
-import { NetlifyClient } from './lib/netlify.mjs';
 import { startCallbackServer } from './lib/local-callback.mjs';
 import { exchangeCode, startLogin } from './lib/login-check.mjs';
 import { openUrl } from './lib/open-url.mjs';
-import { commitExists, draftBranch, putPage } from './lib/smoke.mjs';
+import { fetchAuthenticated } from './lib/smoke.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 function parseArgs(argv) {
-  const options = { topology: join(here, 'topology.local.toml'), timeout: 240000, addOwner: false };
+  const options = { topology: join(here, 'topology.local.toml'), timeout: 240000 };
   for (let i = 0; i < argv.length; i += 1) {
     switch (argv[i]) {
       case '--topology': options.topology = argv[++i]; break;
       case '--timeout': options.timeout = Number(argv[++i]) * 1000; break;
-      case '--add-owner': options.addOwner = true; break;
+
       case '-h':
       case '--help':
-        console.log('Usage: node infra/e2e.mjs [--topology FILE] [--timeout SECONDS] [--add-owner]');
+        console.log('Usage: node infra/e2e.mjs [--topology FILE] [--timeout SECONDS]');
         process.exit(0);
         break;
       default: throw new Error(`unknown argument ${argv[i]}`);
@@ -91,54 +90,41 @@ async function main() {
     if (!token.ok) throw new Error(token.problems.join('; '));
     line('✓', 'token', `${token.webid} (${token.orcid})`);
 
-    // The pod grants owners directly, so the WebID has to be in its environment.
-    // It is read back from the deployed project, and added there if missing.
-    const client = new NetlifyClient({ log: () => {} });
-    const site = await client.site(state.sites.ldp.id);
-    const vars = await client.envVars(site);
-    const owners = String(vars.find((item) => item.key === 'OWNER_WEBIDS')?.values?.[0]?.value ?? '')
-      .split(',').map((item) => item.trim()).filter(Boolean);
-    if (!owners.includes(token.webid)) {
-      if (!options.addOwner) {
-        line('✗', 'acl', `${token.webid} is not an owner of the pod, so the write would be a 403`);
-        console.log('');
-        console.log('grant it, then run this again:');
-        console.log(`  node infra/setup.mjs --set 'instance.owner_webids=["${[...owners, token.webid].join('","')}"]'`);
-        console.log(`  node infra/apply.mjs --topology ${options.topology} --no-deploy`);
-        console.log('or pass --add-owner to set it on the deployed project for this run');
-        process.exitCode = 1;
-        return;
-      }
-      await client.setEnv(site, { key: 'OWNER_WEBIDS', value: [...owners, token.webid].join(',') });
-      line('·', 'acl', `${token.webid} added to the deployed OWNER_WEBIDS (add it to the topology to keep it)`);
-    } else {
-      line('✓', 'acl', `this WebID is one of ${owners.length} owner(s)`);
+    // Two things, and neither is a 200 alone: reads here are public, so the
+    // evidence that the token was verified is a 401 turning into a 403. Anonymous
+    // is refused before authentication; a valid token is refused afterwards, by
+    // the ACL, which is the pod saying "I know who you are and you may not".
+    const anonymousRead = await fetch(`${ldpUrl}/`, { signal: AbortSignal.timeout(15000) });
+    const publicRead = await fetchAuthenticated({ ldpUrl, token: token.token, key: token.key });
+    if (!publicRead.ok) throw new Error(`GET / with the token → ${publicRead.status || 'no answer'}`);
+    line('✓', 'read', `GET / → ${publicRead.status} (public read; ${anonymousRead.status} anonymous)`);
+
+    const anonymousAcl = await fetch(`${ldpUrl}/.acl`, { signal: AbortSignal.timeout(15000) });
+    const authenticatedAcl = await fetchAuthenticated({ ldpUrl, token: token.token, key: token.key, path: '/.acl' });
+    if (anonymousAcl.status !== 401) {
+      throw new Error(`GET /.acl without a token → ${anonymousAcl.status}, expected 401`);
     }
+    // The ACL is readable by any authenticated agent, so 200 here is the token
+    // being accepted — and the same URL without one is a 401.
+    if (!(authenticatedAcl.status >= 200 && authenticatedAcl.status < 300)) {
+      throw new Error(`GET /.acl with the token → ${authenticatedAcl.status}, expected 200`);
+    }
+    line('✓', 'auth', `GET /.acl → ${authenticatedAcl.status} with the token, ${anonymousAcl.status} without`);
 
-    const stamp = Date.now().toString(36);
-    const path = `/e2e-${stamp}/index.html`;
-    const written = await putPage({
-      ldpUrl,
-      token: token.token,
-      key: token.key,
-      path,
-      body: '<h1>end to end</h1>',
-      contentType: 'text/html',
+    // The identity the token names has to be fetchable, and has to point back at
+    // this IdP, or a client would have nothing to verify.
+    const profile = await fetch(`${idpUrl}/profile/${token.orcid}`, {
+      headers: { accept: 'text/turtle' },
+      signal: AbortSignal.timeout(15000),
     });
-    if (!written.ok) throw new Error(`PUT ${path} → ${written.status || 'no answer'} ${written.body.slice(0, 160)}`);
-    line('✓', 'write', `PUT ${path} → ${written.status}`);
+    const document = await profile.text().catch(() => '');
+    if (!profile.ok || !document.includes(idpUrl)) {
+      throw new Error(`GET /profile/${token.orcid} → ${profile.status}, and it does not name ${idpUrl}`);
+    }
+    line('✓', 'profile', `${idpUrl}/profile/${token.orcid} names the issuer`);
 
-    const branch = draftBranch(path);
-    const committed = await commitExists({ repo, branch, path, token: process.env.GITHUB_TOKEN });
-    if (!committed.ok) throw new Error(`${branch} has no ${path} (HTTP ${committed.status})`);
-    line('✓', 'storage', `${repo} ${branch} holds ${path}`);
-
-    await new Promise((resolve) => {
-      execFile('gh', ['api', '-X', 'DELETE', `repos/${repo}/git/refs/heads/${branch}`], () => resolve());
-    });
-    line('·', 'cleanup', `deleted ${branch}`);
-
-    console.log('\nthe whole chain works: ORCID → IdP → token → ACL → pod → commit.');
+    console.log('\nthe chain works: ORCID → IdP → DPoP token → the pod verifies it and enforces its ACL.');
+    console.log('writes are not tested: this IdP mints a WebID that is not an owner of the pod.');
   } finally {
     server.close();
   }

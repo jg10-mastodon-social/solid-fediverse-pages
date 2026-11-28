@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { accessTokenHash, dpopKey, dpopProof } from '../lib/login-check.mjs';
-import { commitExists, draftBranch, putPage } from '../lib/smoke.mjs';
+import { commitExists, contentPath, draftBranch, draftPath, putPage } from '../lib/smoke.mjs';
 
 const LDP = 'https://wf-pod.netlify.app';
 
-test('a write goes to the page-named draft branch', () => {
-  assert.equal(draftBranch('/smoke-abc/index.html'), 'smoke-abc-draft');
-  assert.equal(draftBranch('smoke-abc/index.html'), 'smoke-abc-draft');
-  assert.equal(draftBranch('/onepage'), 'onepage-draft');
+test('a write goes to the draft namespace and the page-named branch', () => {
+  assert.equal(draftPath('smoke-abc'), '/smoke-abc/history/draft/index.html');
+  assert.equal(contentPath('smoke-abc'), 'smoke-abc/index.html');
+  assert.equal(draftBranch('smoke-abc'), 'smoke-abc-draft');
 });
 
 test('a DPoP proof for a resource names the token it belongs to', () => {
@@ -26,7 +26,7 @@ test('putPage sends the token and a bound proof, and accepts a 2xx', async () =>
   const key = dpopKey();
   let seen;
   const result = await putPage(
-    { ldpUrl: LDP, token: 'tok', key, path: '/smoke-1/index.html', body: '<h1>x</h1>', contentType: 'text/html' },
+    { ldpUrl: LDP, token: 'tok', key, path: draftPath('smoke-1'), body: '<h1>x</h1>', contentType: 'text/html' },
     {
       fetchImpl: async (url, init) => {
         seen = { url: String(url), init };
@@ -37,18 +37,18 @@ test('putPage sends the token and a bound proof, and accepts a 2xx', async () =>
 
   assert.equal(result.ok, true);
   assert.equal(result.status, 201);
-  assert.equal(seen.url, `${LDP}/smoke-1/index.html`);
+  assert.equal(seen.url, `${LDP}/smoke-1/history/draft/index.html`);
   assert.equal(seen.init.method, 'PUT');
   assert.equal(seen.init.headers.authorization, 'DPoP tok');
   const proof = JSON.parse(Buffer.from(seen.init.headers.dpop.split('.')[1], 'base64url').toString('utf8'));
-  assert.equal(proof.htu, `${LDP}/smoke-1/index.html`);
+  assert.equal(proof.htu, `${LDP}/smoke-1/history/draft/index.html`);
   assert.ok(proof.ath);
 });
 
 test('a refused write is reported with the status and body', async () => {
   const key = dpopKey();
   const result = await putPage(
-    { ldpUrl: LDP, token: 'tok', key, path: '/x/index.html', body: 'x' },
+    { ldpUrl: LDP, token: 'tok', key, path: draftPath('x'), body: 'x' },
     { fetchImpl: async () => ({ status: 403, ok: false, text: async () => 'Forbidden' }) },
   );
   assert.equal(result.ok, false);

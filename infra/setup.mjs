@@ -26,7 +26,7 @@ import { PROJECT_KEYS, defaultContentRepo, defaultSubdomain } from './lib/instan
 import { buildStatus } from './lib/status.mjs';
 import { createPrivateKey } from 'node:crypto';
 import { checkLogin, exchangeCode } from './lib/login-check.mjs';
-import { commitExists, draftBranch, putPage } from './lib/smoke.mjs';
+import { commitExists, contentPath, draftBranch, draftPath, putPage } from './lib/smoke.mjs';
 import { openUrl } from './lib/open-url.mjs';
 import { loadState } from './lib/state.mjs';
 import { NetlifyClient } from './lib/netlify.mjs';
@@ -651,32 +651,32 @@ async function runSmoke(options, parsed) {
   line('✓', 'acl', `${owners.length} owner(s), this WebID among them`);
 
   const stamp = Date.now().toString(36);
-  const path = `/smoke-${stamp}/index.html`;
+  const page = `smoke-${stamp}`;
   const written = await putPage({
     ldpUrl,
     token: saved.token,
     key,
-    path,
+    path: draftPath(page),
     body: '<h1>smoke</h1>',
     contentType: 'text/html',
   });
   if (!written.ok) {
-    line('✗', 'write', `PUT ${path} → ${written.status || 'no answer'} ${written.body.slice(0, 120)}`);
+    line('✗', 'write', `PUT ${draftPath(page)} → ${written.status || 'no answer'} ${written.body.slice(0, 120)}`);
     process.exitCode = 1;
     return;
   }
-  line('✓', 'write', `PUT ${path} → ${written.status}`);
+  line('✓', 'write', `PUT ${draftPath(page)} → ${written.status}`);
 
-  const branch = draftBranch(path);
+  const branch = draftBranch(page);
   const committed = await commitExists({
     repo: parsed.instance?.content_repo,
     branch,
-    path,
+    path: contentPath(page),
     token: process.env.GITHUB_TOKEN ?? '',
   });
-  if (committed.ok) line('✓', 'storage', `${parsed.instance.content_repo} ${branch} holds${path}`);
+  if (committed.ok) line('✓', 'storage', `${parsed.instance.content_repo} ${branch} holds ${contentPath(page)}`);
   else {
-    line('✗', 'storage', `${branch} has no ${path} (HTTP ${committed.status})`);
+    line('✗', 'storage', `${branch} has no ${contentPath(page)} (HTTP ${committed.status})`);
     process.exitCode = 1;
   }
 
