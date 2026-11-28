@@ -16,6 +16,7 @@
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseToml } from './lib/toml.mjs';
 import { buildPlan, planProblems, predictedUrls } from './lib/plan.mjs';
@@ -24,6 +25,7 @@ import { NetlifyClient, NetlifyError, repoRoot, netlifyBin } from './lib/netlify
 import { deployProject } from './lib/deploy.mjs';
 import { initAndCommit } from './lib/git-scaffold.mjs';
 import { closing } from './lib/closing.mjs';
+import { actorName, actorStatus, createActor, loadLoginToken } from './lib/ap-actor.mjs';
 import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 import { loadLocalEnv } from './lib/local-env.mjs';
 import { tokenInstructions } from './lib/github-token.mjs';
@@ -35,6 +37,8 @@ function parseArgs(argv) {
     topology: join(here, 'topology.toml'),
     instance: null,
     contentRepo: null,
+    actor: false,
+    noActor: false,
     ownerWebids: [],
     installationId: null,
     scaffold: null,
@@ -58,6 +62,8 @@ function parseArgs(argv) {
       case '--topology': options.topology = next(); break;
       case '--instance': options.instance = next(); break;
       case '--content-repo': options.contentRepo = next(); break;
+      case '--actor': options.actor = true; break;
+      case '--no-actor': options.noActor = true; break;
       case '--owner-webid': options.ownerWebids.push(next()); break;
       case '--installation-id': options.installationId = next(); break;
       case '--scaffold': options.scaffold = next(); break;
@@ -88,6 +94,9 @@ function printHelp() {
   --scaffold <dir>        write a content repo from starter/ into <dir>
   --no-deploy             configure only; do not build and deploy
   --include-proot         also deploy projects whose deploy_via is proot
+  --actor                 create the home page's ActivityPub actor (asks first,
+                          needs an owner login from infra/e2e.mjs --as)
+  --no-actor              skip that step without asking
                           (slow: builds inside the Ubuntu container)
   --link-repo             link the content repo to each project instead of
                           deploying (needs the GitHub app installation id)
@@ -202,6 +211,58 @@ async function commitScaffold(destination, instance) {
   } catch (error) {
     console.log(`git: could not commit — ${error.message}`);
   }
+}
+
+// The page names its actor, so an absent one is a 404 behind the discussion panel.
+// Creating it is a data write in the AP's store, and it needs an owner's token —
+// hence a question rather than something apply does on its own.
+async function ensureHomeActor({ instance, topology, urls, options }) {
+  const name = actorName(instance.name);
+  if (!name) {
+    console.log(`actor: ${instance.name} is not a valid actor name; skipping`);
+    return;
+  }
+  const url = `${urls.ap.replace(/\/+$/u, '')}/${name}`;
+  const status = await actorStatus({ apUrl: urls.ap, name });
+  if (status.exists) {
+    console.log(`actor: ${url} exists`);
+    return;
+  }
+  if (options.noActor) {
+    console.log(`actor: ${url} is missing (--no-actor); create it with --actor`);
+    return;
+  }
+
+  const admin = (topology.instance.owner_webids ?? [])[0];
+  const login = loadLoginToken(join(here, '.login-token.json'));
+  if (!login) {
+    console.log(`actor: ${url} is missing, and creating it needs an owner login:`);
+    console.log(`  node infra/e2e.mjs --as '${admin}'`);
+    return;
+  }
+  if (login.webid !== admin) {
+    console.log(`actor: ${url} is missing; the stored login is ${login.webid}, but the admin is ${admin}`);
+    return;
+  }
+
+  let go = options.actor;
+  if (!go && process.stdin.isTTY) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      go = !/^n/i.test((await rl.question(`create the home page actor at ${url}? [Y/n]: `)).trim());
+    } finally {
+      rl.close();
+    }
+  }
+  if (!go) {
+    console.log(`actor: skipped (${url}); create it later with --actor`);
+    return;
+  }
+
+  const created = await createActor({ apUrl: urls.ap, name, token: login.token, key: login.key });
+  console.log(created.ok
+    ? `actor: created ${url}`
+    : `actor: could not create ${url} — ${created.status} ${created.body}`);
 }
 
 // --- main -----------------------------------------------------------------
@@ -424,6 +485,8 @@ another subdomain in the topology rather than letting the tool suffix it.`);
   } else {
     console.log(`\nnext: node infra/apply.mjs --scaffold ../${instance.name}-content`);
   }
+
+  await ensureHomeActor({ instance, topology, urls, options });
 
   // Last, so the site is the final thing on screen.
   for (const line of closing({

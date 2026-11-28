@@ -54,7 +54,7 @@ node infra/setup.mjs --check-github                 # token alive, on the repo, 
 node infra/setup.mjs --status                       # every step + the next command (exit 1 if unfinished)
 node infra/setup.mjs --check-login [--open]         # after the IdP deploys: chain + sign-in
 node infra/e2e.mjs [--as WEBID]                     # in-process login, then read (or write, as an owner)
-node infra/apply.mjs --topology infra/topology.local.toml [--no-deploy] [--link-repo] [--scaffold DIR]
+node infra/apply.mjs --topology infra/topology.local.toml [--no-deploy] [--link-repo] [--scaffold DIR] [--actor|--no-actor]
 node infra/deploy-one.mjs <idp|ldp|ap|hooks> [--build-only]
 node infra/doctor.mjs --topology infra/topology.local.toml
 node infra/destroy.mjs --topology infra/topology.local.toml [--yes] [--purge-secrets] [--purge-repo] [--purge-dir DIR] [--purge-state]

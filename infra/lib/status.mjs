@@ -13,6 +13,7 @@ import { checkOrcidClient, checkWebId } from './liveness.mjs';
 import { normalizeIssuer, trustedIssuers } from './issuers.mjs';
 import { checkGithubRepo } from './github-token.mjs';
 import { checkLogin } from './login-check.mjs';
+import { actorName, actorStatus } from './ap-actor.mjs';
 import { missingOrcid } from './orcid.mjs';
 import { NetlifyClient } from './netlify.mjs';
 
@@ -214,7 +215,15 @@ export async function buildStatus({ topologyPath, sandbox = false, netlify = tru
   if (ldp.ok || ldp.status === 401) good('pod', `${urls.ldp} answers (${describe(ldp)})`);
   else todo('pod', `no answer (${describe(ldp)})`, 'node infra/deploy-one.mjs ldp');
 
-  if (ap.status > 0 && ap.status < 500) good('actor', `${urls.ap} answers`);
+  if (ap.status > 0 && ap.status < 500) good('ap', `${urls.ap} answers`);
+
+  // The page names its actor; a 404 here is a discussion panel that cannot load.
+  const home = actorName(name);
+  if (home && urls.ap) {
+    const actor = await actorStatus({ apUrl: urls.ap, name: home }, { fetchImpl });
+    if (actor.exists) good('home actor', `${urls.ap}/${home}`);
+    else todo('home actor', `${urls.ap}/${home} is missing (HTTP ${actor.status || 'error'})`, `node infra/apply.mjs --topology ${topologyPath} --actor`);
+  }
   else todo('actor', `no answer (${describe(ap)})`, 'node infra/deploy-one.mjs ap');
 
   if (hooks.status > 0 && hooks.status < 500) good('hooks', `${urls.hooks} answers`);
