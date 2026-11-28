@@ -1,32 +1,88 @@
-// Everything about the login that can be checked before a human signs in.
+// The login test, done the way a login actually happens.
 //
-// The redirect URI itself cannot be: ORCID renders the authorize request as a
-// single-page app whose shell is byte-identical for a real client and a made-up
-// one, its validateRedirectUri endpoint answers 403 to anonymous POSTs, and the
-// token endpoint rejects the code before it compares redirect_uri. So the last
-// step is a person opening one URL — which is why this module builds that URL and
-// verifies everything on our side of it: discovery, the signing key, and that the
-// callback route exists.
+// Hitting ORCID directly cannot work: the IdP's callback looks up the ORCID
+// `state` in its own store, and only /authorize ever puts one there (with the PKCE
+// verifier it later needs). So a real test is: register a client, start the flow
+// at /authorize with PKCE and a state, let the human sign in, and watch the
+// browser arrive back at the client's redirect URI with a code.
+//
+// Before that boundary everything is checkable: the IdP answers discovery, names
+// itself as the issuer, publishes a signing key, and has a live callback route.
 
-export function authorizeUrl({ clientId, redirectUri, issuer = 'https://orcid.org', state = '' }) {
-  const url = new URL('/oauth/authorize', issuer);
-  url.searchParams.set('client_id', clientId);
-  url.searchParams.set('response_type', 'code');
-  url.searchParams.set('scope', '/authenticate');
-  url.searchParams.set('redirect_uri', redirectUri);
-  if (state) url.searchParams.set('state', state);
-  return url.href;
+import { createHash, randomBytes } from 'node:crypto';
+
+export function pkce() {
+  const verifier = base64url(randomBytes(32));
+  const challenge = base64url(createHash('sha256').update(verifier).digest());
+  return { verifier, challenge };
 }
 
-// The IdP answers discovery with its own origin as `issuer`, publishes a JWKS
-// with a signing key, and has a route at /orcid/cb. All three break silently:
-// a regenerated key set or a wrong ISSUER still returns 200.
-export async function checkLogin(
-  { idpUrl, clientId, redirectUri, issuer = 'https://orcid.org' },
-  { fetchImpl = fetch, timeoutMs = 15000 } = {},
-) {
+function base64url(buffer) {
+  return buffer.toString('base64').replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '');
+}
+
+async function jsonRequest(url, init, fetchImpl) {
+  const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(15000) });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Recorded by the caller as "not JSON".
+  }
+  return { ok: response.ok, status: response.status, body, text };
+}
+
+// Dynamic client registration, then an authorization request the IdP will accept.
+// The redirect URI is the IdP's own root: the point of the test is to see a code
+// arrive there, and nothing else is deployed to receive one.
+export async function startLogin({ idpUrl, fetchImpl = fetch, discovery }) {
+  const doc = discovery;
+  if (!doc?.authorization_endpoint) return { ok: false, problems: ['discovery has no authorization_endpoint'] };
+  if (!doc?.registration_endpoint) return { ok: false, problems: ['discovery has no registration_endpoint'] };
+
+  const redirectUri = `${idpUrl.replace(/\/+$/u, '')}/`;
+  let registered;
+  try {
+    registered = await jsonRequest(doc.registration_endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        client_name: 'solid-fediverse-pages login test',
+        redirect_uris: [redirectUri],
+        grant_types: ['authorization_code'],
+        response_types: ['code'],
+        scope: 'openid',
+        token_endpoint_auth_method: 'none',
+      }),
+    }, fetchImpl);
+  } catch (error) {
+    return { ok: false, problems: [`registration did not answer: ${error.message}`] };
+  }
+
+  const clientId = registered.body?.client_id;
+  if (!registered.ok || !clientId) {
+    return { ok: false, problems: [`registration failed: HTTP ${registered.status} ${registered.text.slice(0, 120)}`] };
+  }
+
+  const { verifier, challenge } = pkce();
+  const state = base64url(randomBytes(18));
+  const url = new URL(doc.authorization_endpoint);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('client_id', clientId);
+  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('scope', 'openid');
+  url.searchParams.set('state', state);
+  url.searchParams.set('code_challenge', challenge);
+  url.searchParams.set('code_challenge_method', 'S256');
+
+  return { ok: true, problems: [], authorize: url.href, clientId, state, verifier, redirectUri };
+}
+
+export async function checkLogin({ idpUrl, fetchImpl = fetch, timeoutMs = 15000 } = {}) {
   const problems = [];
   const facts = {};
+  const origin = idpUrl.replace(/\/+$/u, '');
 
   const get = async (url, init) => {
     try {
@@ -37,26 +93,27 @@ export async function checkLogin(
     }
   };
 
-  const discoveryResponse = await get(`${idpUrl}/.well-known/openid-configuration`, {
+  let discovery = null;
+  const discoveryResponse = await get(`${origin}/.well-known/openid-configuration`, {
     headers: { accept: 'application/json' },
   });
   if (discoveryResponse) {
     if (!discoveryResponse.ok) {
       problems.push(`discovery returned HTTP ${discoveryResponse.status}`);
     } else {
-      const doc = await discoveryResponse.json().catch(() => null);
-      if (!doc) problems.push('discovery is not JSON');
+      discovery = await discoveryResponse.json().catch(() => null);
+      if (!discovery) problems.push('discovery is not JSON');
       else {
-        facts.issuer = doc.issuer;
-        if (String(doc.issuer ?? '').replace(/\/+$/, '') !== String(idpUrl).replace(/\/+$/, '')) {
-          problems.push(`discovery says issuer ${doc.issuer}, but this project is ${idpUrl}`);
+        facts.issuer = discovery.issuer;
+        if (String(discovery.issuer ?? '').replace(/\/+$/u, '') !== origin) {
+          problems.push(`discovery says issuer ${discovery.issuer}, but this project is ${origin}`);
         }
-        for (const key of ['authorization_endpoint', 'token_endpoint', 'jwks_uri']) {
-          if (!doc[key]) problems.push(`discovery has no ${key}`);
+        for (const key of ['authorization_endpoint', 'token_endpoint', 'jwks_uri', 'registration_endpoint']) {
+          if (!discovery[key]) problems.push(`discovery has no ${key}`);
         }
 
-        if (doc.jwks_uri) {
-          const jwksResponse = await get(doc.jwks_uri, { headers: { accept: 'application/json' } });
+        if (discovery.jwks_uri) {
+          const jwksResponse = await get(discovery.jwks_uri, { headers: { accept: 'application/json' } });
           if (jwksResponse) {
             if (!jwksResponse.ok) problems.push(`jwks returned HTTP ${jwksResponse.status}`);
             else {
@@ -73,19 +130,17 @@ export async function checkLogin(
     }
   }
 
-  // The callback must exist before ORCID is pointed at it. Anything but 404 means
-  // the route is deployed; 400 or 302 is the normal answer to a request with no
-  // code, and 401 would be an IdP that gates the route.
-  const callback = await get(redirectUri, { method: 'GET' });
+  const callback = await get(`${origin}/orcid/cb`, { method: 'GET' });
   if (callback) {
     facts.callback = callback.status;
-    if (callback.status === 404) problems.push(`${redirectUri} is 404: the callback route is not deployed`);
+    if (callback.status === 404) problems.push(`${origin}/orcid/cb is 404: the callback route is not deployed`);
   }
 
-  return {
-    ok: problems.length === 0,
-    problems,
-    facts,
-    authorize: clientId && redirectUri ? authorizeUrl({ clientId, redirectUri, issuer }) : null,
-  };
+  let login = null;
+  if (discovery) {
+    login = await startLogin({ idpUrl: origin, fetchImpl, discovery });
+    if (!login.ok) problems.push(...login.problems);
+  }
+
+  return { ok: problems.length === 0, problems, facts, login };
 }

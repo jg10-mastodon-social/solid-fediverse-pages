@@ -23,7 +23,7 @@ import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 import { LOCAL_ENV_PATH, envFileTemplate, loadLocalEnv, readEnvFile } from './lib/local-env.mjs';
 import { PROJECT_KEYS, defaultContentRepo, defaultSubdomain } from './lib/instance-defaults.mjs';
 import { buildStatus } from './lib/status.mjs';
-import { authorizeUrl, checkLogin } from './lib/login-check.mjs';
+import { checkLogin } from './lib/login-check.mjs';
 import { openUrl } from './lib/open-url.mjs';
 import { loadState } from './lib/state.mjs';
 import { NetlifyClient } from './lib/netlify.mjs';
@@ -104,9 +104,9 @@ unfinished, so it works as a preflight in a script.
 
 --check-login is deferred until the IdP is deployed: before that there is nothing
 to test. Once it is, the command verifies our half — discovery, issuer, signing
-key, callback route — and offers to open the ORCID authorize URL (--open skips the
-question, for agents). The sign-in is the test: ORCID returns to the callback and
-the IdP shows the WebID it minted.`);
+key, callback route — registers a throwaway client, and starts a real
+authorization request (PKCE, state) against the IdP. Signing in is the test: the
+browser comes back with a code. --open skips the question, for agents.`);
         process.exit(0);
         break;
       default: throw new Error(`unknown argument ${argv[i]}`);
@@ -471,11 +471,7 @@ async function checkLoginOnly(options, parsed) {
     return;
   }
 
-  const redirectUri = `${idpUrl}/orcid/cb`;
-  const clientId = process.env.ORCID_CLIENT_ID ?? '';
-  if (!clientId) console.log('no ORCID client id — run node infra/setup.mjs --check-orcid\n');
-
-  const result = await checkLogin({ idpUrl, clientId, redirectUri });
+  const result = await checkLogin({ idpUrl });
 
   console.log(`login chain ${idpUrl}`);
   const broken = (needle) => result.problems.some((problem) => problem.includes(needle));
@@ -487,9 +483,9 @@ async function checkLoginOnly(options, parsed) {
 
   for (const problem of result.problems) console.log(`\n  ! ${problem}`);
 
-  if (result.authorize) {
+  if (result.login?.authorize) {
     console.log('\nthe chain above is ours; the sign-in is the test:');
-    console.log(`\n  ${result.authorize}\n`);
+    console.log(`\n  ${result.login.authorize}\n`);
 
     let go = options.open;
     if (!go && process.stdin.isTTY) {
@@ -502,7 +498,7 @@ async function checkLoginOnly(options, parsed) {
       }
     }
     if (go) {
-      const opened = await openUrl(result.authorize);
+      const opened = await openUrl(result.login.authorize);
       if (opened.ok && opened.via !== 'file') {
         console.log(`opened with ${opened.via}\n`);
       } else if (opened.ok) {
@@ -514,8 +510,9 @@ async function checkLoginOnly(options, parsed) {
       }
     }
 
-    console.log(`what you should see: ORCID returns you to ${redirectUri} and this IdP`);
-    console.log('shows the WebID it minted for you. That is a login.');
+    console.log(`what you should see: ORCID sends you back to the IdP, which forwards your`);
+    console.log(`browser to ${result.login.redirectUri}?code=…&iss=…`);
+    console.log('a code there means the whole chain worked: ORCID, the IdP, and its storage.');
   }
 
   if (!result.ok) process.exitCode = 1;
