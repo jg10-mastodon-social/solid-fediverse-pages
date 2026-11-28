@@ -23,3 +23,5 @@ infra/orcid.local.env
 
 # PKCE verifier from a login test, kept until --finish uses it.
 infra/.login-check.json
+# Access token + DPoP key from a finished login, used by --smoke.
+infra/.login-token.json

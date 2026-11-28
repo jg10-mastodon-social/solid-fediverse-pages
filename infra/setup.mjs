@@ -12,6 +12,7 @@
 // endpoint. Neither is possible for the ORCID client to be *created* here — that
 // is a human consent form — so the instructions name the exact redirect URI.
 
+import { execFile } from 'node:child_process';
 import { appendFileSync, chmodSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,9 @@ import { instructions, missingOrcid, redirectUriFor } from './lib/orcid.mjs';
 import { LOCAL_ENV_PATH, envFileTemplate, loadLocalEnv, readEnvFile } from './lib/local-env.mjs';
 import { PROJECT_KEYS, defaultContentRepo, defaultSubdomain } from './lib/instance-defaults.mjs';
 import { buildStatus } from './lib/status.mjs';
+import { createPrivateKey } from 'node:crypto';
 import { checkLogin, exchangeCode } from './lib/login-check.mjs';
+import { commitExists, draftBranch, putPage } from './lib/smoke.mjs';
 import { openUrl } from './lib/open-url.mjs';
 import { loadState } from './lib/state.mjs';
 import { NetlifyClient } from './lib/netlify.mjs';
@@ -31,6 +34,10 @@ import { checkGithubRepo, tokenInstructions, tokenUrl } from './lib/github-token
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PENDING_LOGIN = join(here, '.login-check.json');
+const execFileAsync = (cmd, args) => new Promise((resolve, reject) => {
+  execFile(cmd, args, { timeout: 30000 }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+});
+const LOGIN_TOKEN = join(here, '.login-token.json');
 
 function parseArgs(argv) {
   const options = {
@@ -48,6 +55,7 @@ function parseArgs(argv) {
     checkLogin: false,
     open: false,
     finish: null,
+    smoke: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     switch (argv[i]) {
@@ -65,6 +73,7 @@ function parseArgs(argv) {
       case '--check-login': options.checkLogin = true; break;
       case '--open': options.open = true; break;
       case '--finish': options.finish = argv[++i]; break;
+      case '--smoke': options.smoke = true; break;
       case '-h':
       case '--help':
         console.log(`Usage: node infra/setup.mjs [--topology FILE] [--from FILE] [--sandbox]
@@ -75,6 +84,7 @@ function parseArgs(argv) {
        node infra/setup.mjs --check-github
        node infra/setup.mjs --status
        node infra/setup.mjs --check-login [--open] [--finish URL]
+       node infra/setup.mjs --smoke
 
 Interactive by default: prompts for each field, prints the ORCID instructions
 with this instance's redirect URI, checks owner WebIDs and the ORCID client, and
@@ -114,7 +124,11 @@ browser comes back with a code.
 --open skips the question, for agents. --finish URL completes the exchange with
 the URL the browser landed on and prints the WebID the IdP minted, which needs
 the PKCE verifier from the same run — it is kept in infra/.login-check.json
-until used.`);
+until used.
+
+--smoke is the end-to-end write: it takes the access token from --finish, checks
+the WebID is an owner of the pod, PUTs a page with a DPoP proof, and looks for the
+commit the pod made in <page>-draft. The branch is deleted afterwards.`);
         process.exit(0);
         break;
       default: throw new Error(`unknown argument ${argv[i]}`);
@@ -577,8 +591,107 @@ async function finishLogin(options) {
   console.log(`  orcid  ${result.orcid}`);
   console.log(`  webid  ${result.webid}`);
   console.log('');
+  // Kept for --smoke: a token plus the key it is bound to, which is the only way
+  // to make a DPoP request later.
+  writeFileSync(LOGIN_TOKEN, JSON.stringify({
+    webid: result.webid,
+    orcid: result.orcid,
+    token: result.token,
+    jwk: result.key.jwk,
+    privateJwk: result.key.privateKey.export({ format: 'jwk' }),
+    createdAt: new Date().toISOString(),
+  }, null, 2), { mode: 0o600 });
+
   console.log('that WebID is this instance\'s identity for you. To let it write to the pod:');
   console.log(`  node infra/setup.mjs --set 'instance.owner_webids=["${result.webid}"]'`);
+  console.log('then: node infra/setup.mjs --smoke');
+}
+
+// The end-to-end write. Four independent systems, so four independent lines: the
+// token, the ACL decision, the pod's answer, and the commit GitHub actually has.
+async function runSmoke(options, parsed) {
+  loadLocalEnv();
+  const state = loadState(parsed.instance?.name ?? '');
+  const ldpUrl = state.urls?.ldp;
+  if (!ldpUrl) throw new Error('the pod is not deployed yet: run apply first');
+  if (!existsSync(LOGIN_TOKEN)) {
+    console.log('no login token: run node infra/setup.mjs --check-login --open');
+    console.log('then finish it with --finish <the URL you landed on>');
+    process.exitCode = 1;
+    return;
+  }
+
+  const saved = JSON.parse(readFileSync(LOGIN_TOKEN, 'utf8'));
+  const key = {
+    privateKey: createPrivateKey({ key: saved.privateJwk, format: 'jwk' }),
+    jwk: saved.jwk,
+  };
+
+  const line = (glyph, label, detail) => console.log(`  ${glyph} ${label.padEnd(10)} ${detail}`);
+  console.log(`smoke ${ldpUrl}`);
+  line('✓', 'token', `${saved.webid}${saved.orcid ? ` (${saved.orcid})` : ''}`);
+
+  // Does the pod accept this WebID? Its OWNER_WEBIDS decides; reading it back
+  // from the deployed project is the only way to know what the function sees.
+  const client = new NetlifyClient({ log: () => {} });
+  const site = await client.site(state.sites.ldp.id);
+  const vars = await client.envVars(site);
+  const owners = String(vars.find((item) => item.key === 'OWNER_WEBIDS')?.values?.[0]?.value ?? '')
+    .split(',').map((item) => item.trim()).filter(Boolean);
+
+  if (!owners.includes(saved.webid)) {
+    line('✗', 'acl', "this WebID is not in the pod's OWNER_WEBIDS, so a write is a 403");
+    console.log('');
+    console.log('allow it, then re-run:');
+    console.log(`  node infra/setup.mjs --set 'instance.owner_webids=["${owners.join('","')}"${owners.length ? ',' : ''}"${saved.webid}"]'`);
+    console.log(`  node infra/apply.mjs --topology ${options.target} --no-deploy`);
+    process.exitCode = 1;
+    return;
+  }
+  line('✓', 'acl', `${owners.length} owner(s), this WebID among them`);
+
+  const stamp = Date.now().toString(36);
+  const path = `/smoke-${stamp}/index.html`;
+  const written = await putPage({
+    ldpUrl,
+    token: saved.token,
+    key,
+    path,
+    body: '<h1>smoke</h1>',
+    contentType: 'text/html',
+  });
+  if (!written.ok) {
+    line('✗', 'write', `PUT ${path} → ${written.status || 'no answer'} ${written.body.slice(0, 120)}`);
+    process.exitCode = 1;
+    return;
+  }
+  line('✓', 'write', `PUT ${path} → ${written.status}`);
+
+  const branch = draftBranch(path);
+  const committed = await commitExists({
+    repo: parsed.instance?.content_repo,
+    branch,
+    path,
+    token: process.env.GITHUB_TOKEN ?? '',
+  });
+  if (committed.ok) line('✓', 'storage', `${parsed.instance.content_repo} ${branch} holds${path}`);
+  else {
+    line('✗', 'storage', `${branch} has no ${path} (HTTP ${committed.status})`);
+    process.exitCode = 1;
+  }
+
+  // The draft branch is test debris in the content repo; remove it, and say if
+  // that failed rather than leaving it silently.
+  try {
+    await execFileAsync('gh', ['api', '-X', 'DELETE', `repos/${parsed.instance.content_repo}/git/refs/heads/${branch}`]);
+    line('·', 'cleanup', `deleted ${branch}`);
+  } catch (error) {
+    line('·', 'cleanup', `could not delete ${branch}: ${String(error.message).split('\n')[0]}`);
+  }
+
+  if (process.exitCode === 1) return;
+  console.log('');
+  console.log('the write path works: token, ACL, pod, commit.');
 }
 
 async function showStatus(options) {
@@ -636,6 +749,11 @@ async function main() {
 
   if (options.finish) {
     await finishLogin(options);
+    return;
+  }
+
+  if (options.smoke) {
+    await runSmoke(options, parsed);
     return;
   }
 

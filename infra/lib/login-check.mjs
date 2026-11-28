@@ -82,17 +82,24 @@ export async function startLogin({ idpUrl, fetchImpl = fetch, discovery }) {
 // Solid-OIDC, not plain OAuth: the token endpoint wants a DPoP proof, and the
 // access token it returns is bound to that proof's key. One ES256 key per
 // exchange is enough — nothing here reuses the token.
-export function dpopProof({ key, htu, htm = 'POST' }) {
+export function dpopProof({ key, htu, htm = 'POST', ath }) {
   const header = { alg: 'ES256', typ: 'dpop+jwt', jwk: key.jwk };
   const payload = {
     jti: randomUUID(),
     htm,
     htu,
     iat: Math.floor(Date.now() / 1000),
+    // RFC 9449: a proof for a protected resource names the access token it is
+    // used with, so a proof cannot be replayed against a different token.
+    ...(ath ? { ath } : {}),
   };
   const input = `${base64url(Buffer.from(JSON.stringify(header)))}.${base64url(Buffer.from(JSON.stringify(payload)))}`;
   const signature = sign('sha256', Buffer.from(input), { key: key.privateKey, dsaEncoding: 'ieee-p1363' });
   return `${input}.${base64url(signature)}`;
+}
+
+export function accessTokenHash(token) {
+  return base64url(createHash('sha256').update(token).digest());
 }
 
 export function dpopKey() {
@@ -147,6 +154,7 @@ export async function exchangeCode({ discovery, clientId, verifier, code, redire
 
   return {
     ok: true,
+    key,
     orcid,
     webid: `${String(discovery.issuer).replace(/\/+$/u, '')}/profile/${orcid}#me`,
     token: parsed.access_token,
