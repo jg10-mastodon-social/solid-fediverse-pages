@@ -413,14 +413,6 @@ another subdomain in the topology rather than letting the tool suffix it.`);
 
   saveState(state);
 
-  for (const line of closing({
-    instance: instance.name,
-    urls,
-    statePath: saveState(state),
-  })) {
-    console.log(line);
-  }
-
   if (options.scaffold) {
     const result = scaffold(options.scaffold, topology, urls, { force: options.force });
     console.log(`\nscaffolded ${result.written} files into ${result.destination}`);
@@ -431,6 +423,15 @@ another subdomain in the topology rather than letting the tool suffix it.`);
     console.log('  # then re-run apply so the LDP builds against a repo that has a first commit');
   } else {
     console.log(`\nnext: node infra/apply.mjs --scaffold ../${instance.name}-content`);
+  }
+
+  // Last, so the site is the final thing on screen.
+  for (const line of closing({
+    instance: instance.name,
+    urls,
+    statePath: saveState(state),
+  })) {
+    console.log(line);
   }
 }
 
