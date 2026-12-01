@@ -40,6 +40,9 @@ The user interacts with the LDP and logging in uses the IdP. External users can 
 comment by mentioning the ActivityPub page actor. Hooks receive notifications — all
 services act on the pod rather than on each other.
 
+Spec conformance, service by service:
+[`docs/specs.md`](docs/specs.md).
+
 ## Setup
 
 ```bash
