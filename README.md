@@ -1,14 +1,27 @@
 # solid-fediverse-pages
 
-A page that is a pod resource, published from a Git repository, with an
-ActivityPub actor behind its discussion — deployed as four Netlify projects from
-one repository, applied and destroyed by script.
+![No maintenance intended](https://img.shields.io/badge/no_maintenance_intended-orange) ![Code quality: TDD vibe coded](https://img.shields.io/badge/code_quality-TDD_vibe_coded-orange)
 
-There is no static site project. The Solid LDP serves the HTML, the Turtle and
-the container listings from the content repository, so a page and its data share
-one origin. `https://flowcoop.eu` behaves exactly this way: ask it for `/` with
-`Accept: text/html` and you get HTML, ask for `text/turtle` and you get the
-container listing, and the ETag is the Git blob SHA of the file in its repo.
+Pages are published from a GitHub repository and editable by authorized users logged
+in using Solid, with an ActivityPub actor behind its discussion. Four Netlify
+projects vendored here, applied and destroyed by script.
+
+- https://github.com/jg10-mastodon-social/solid-github-netlify Netlify-based Solid server with GitHub as storage
+- https://github.com/jg10-mastodon-social/solid-activitypub-netlify ActivityPub server with Solid server as storage
+- https://github.com/jg10-mastodon-social/orcid-idp-netlify Solid IdP on Netlify using ORCID as identity source
+- https://github.com/jg10-mastodon-social/solid-webhook-netlify Performs operations on the Solid server triggered by Solid webhook notifications
+- [`starter/`](starter/) Starter pages using PodOS-compatible components
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `infra/` | topology, apply/destroy/doctor/setup/e2e, and `lib/` |
+| `sites/` | four vendored service repos, pinned in `sites/SOURCES.json` |
+| `starter/` | pages, Turtle, components, styles, and the per-actor collections — copied per instance |
+| `docs/` | [architecture and operations](docs/operate.md) |
+
+## How it works
 
 ```
                     ┌──────────────────────────┐
@@ -23,121 +36,67 @@ container listing, and the ETag is the Git blob SHA of the file in its repo.
    login ──────────▶│ idp   Solid-OIDC issuer  │  WebIDs: /profile/<orcid>#me
                     └──────────────────────────┘
                     ┌──────────────────────────┐
-   pod webhook ────▶│ hooks WebhookChannel2023 │  receiver only (see below)
+   pod webhook ────▶│ hooks WebhookChannel2023 │  receiver only
                     └──────────────────────────┘
 ```
 
-## What is automated, and what is not
+The user interacts with the LDP and logging in uses the IdP. External users can also
+comment by mentioning the ActivityPub page actor. Hooks receive notifications — all
+services act on the pod rather than on each other.
 
-`infra/apply.mjs` creates or reconciles the four projects, derives every
-environment variable from the origins it resolves, and links the content repo.
-`infra/destroy.mjs` deletes exactly the projects it recorded. `infra/doctor.mjs`
-checks the result — both what the projects are and what they answer.
-
-Three things cannot be automated, and the tool says so rather than pretending:
-
-- **Linking a repository is opt-in.** The default is a local build and a manual
-  deploy through the CLI (`netlify deploy --prod`), addressed by project id — no
-  Git link, no GitHub app installation, no Netlify-side build. `--link-repo`
-  switches to push-to-deploy, which does need the team's installation id; apply
-  reads it from any project that already links a repo. The content repository is
-  never linked either way: the LDP reads GitHub at runtime, which is why
-  `flowcoop.eu` works with no repo-linked project.
-- **The ORCID OAuth client.** Register it at <https://orcid.org/developer-tools>
-  with the redirect URI in `setup --status` output, then put the pair in the
-  environment or in `infra/local.env` (`setup --form` writes the file,
-  `setup --check-orcid` verifies it). The instructions are printed by setup and
-  by `apply --dry-run` whenever the pair is missing.
-- **A GitHub token for the LDP.** It reads the content repo and commits drafts
-  through the API, so `GITHUB_TOKEN` is required even for a public repo — and
-  drafts are branches, so a public repo publishes drafts before you merge. Fine-grained,
-  `Contents: read and write` on that one repo (`setup` prints a prefilled link),
-then confirm it with
-  `node infra/setup.mjs --check-github`.
-- **The first push of the content repo.** `apply --scaffold <dir>` writes the
-  pages and makes the initial local commit; creating the GitHub repo and pushing
-  it is `gh repo create … --public --push`, which is visible to other people and
-  so is not automatic.
-
-## Quick start
+## Setup
 
 ```bash
-npm install                     # pins netlify-cli
-netlify login                   # or export NETLIFY_AUTH_TOKEN
-npm run setup                   # three prompts; the rest is derived
-npm run setup -- --status       # what is left, and the next command
+npm install                                   # dependencies, incl. the pinned CLI
+netlify login                                 # or export NETLIFY_AUTH_TOKEN
 
-node infra/apply.mjs --dry-run --topology infra/topology.local.toml
+# 1. instance
+node infra/setup.mjs                          # write the local topology
+node infra/setup.mjs --status                 # what is left to do
+
+# 2. credentials (each command says what it needs)
+node infra/setup.mjs --form                   # write infra/local.env to fill in
+node infra/setup.mjs --check-orcid            # verify the ORCID pair
+node infra/setup.mjs --check-github           # verify the token; prints a prefilled link
+
+# 3. projects and content (apply asks before creating the page actor)
+node infra/apply.mjs --dry-run --topology infra/topology.local.toml   # print the plan
 node infra/apply.mjs --topology infra/topology.local.toml \
-                     --scaffold ../water-futures-content
+                     --scaffold ../<instance>-content                 # create, build, deploy
 
-# creates the four projects, writes env, then builds and deploys each one
-# locally with the CLI. --no-deploy stops after configuration.
-cd ../water-futures-content && git init -b main && git add -A \
-  && git commit -m "instance content" \
-  && gh repo create <owner>/<repo> --public --source=. --push
-cd - && node infra/apply.mjs --topology infra/topology.local.toml
+# 4. check
+node infra/doctor.mjs --topology infra/topology.local.toml   # the live instance
+node infra/e2e.mjs --as '<your webid>'                       # log in; an owner also writes
+npm test                                                     # offline
 
-node infra/doctor.mjs --topology infra/topology.local.toml
-node infra/destroy.mjs --topology infra/topology.local.toml   # then --yes
+# 5. remove
+node infra/destroy.mjs --topology infra/topology.local.toml --yes   # projects only
+node infra/destroy.mjs --topology infra/topology.local.toml \
+                       --purge-repo --purge-dir ../<instance>-content --yes   # erase everything
 ```
 
-Two steps are deliberately not automated because they need a human:
+Mechanics and troubleshooting: [`docs/operate.md`](docs/operate.md).
 
-- **Create the site's actor** on the ActivityPub project, through its admin API,
-  with `ADMIN_WEBID` set to your WebID. `starter/` points its pages at
-  `<ap>/<instance.name>` and `<ap>/<instance.name>/outbox/`; create the actor
-  with that name, or edit the two placeholders to whatever you create.
-- **Create a topic's actor** the same way, then point that page's
-  `sfp-discussion` at it.
+## Known limitations
 
-## Layout
+- Custom domains are registered by hand: nothing creates zones or records.
+- `starter/` changes are not propagated to existing content repos; there is no
+  `sync-starter`.
+- **Renaming a host logs everyone out.** A WebID, the OIDC `iss` and an actor URI
+  are all hostnames, so `subdomain` is permanent for an instance.
+- **Changing `OWNER_WEBIDS` does nothing on a running pod.** The ACL is written
+  once, on the first request. Add other permissions with authenticated `PUT /.acl`.
+- **A build that reads a secret gets `****`.** The CLI fetches the site
+  environment over the API, where secrets are masked, and the mask replaces the
+  value. Build locally with the plan's environment and `deploy --no-build`; edge
+  functions need `build --offline` first, or a stale bundle is uploaded.
+- **A `PUT` to a page is a 405.** Writes go to `<page>/history/draft/<doc>`, on the
+  `<page>-draft` branch.
+- **Using the package directory as the Netlify base breaks every vendored path.**
+  Base must stay `sites/<key>`, so each `netlify.toml` keeps its relative paths.
+- **Destroying keeps the keys.** `infra/state/<instance>.json` holds `JWKS` and
+  `ACTOR_KEY_ENCRYPTION_KEY`, 0600; a re-apply keeps the same identities.
+  `--purge-secrets` when an instance is finished.
+- **`hooks` verifies and returns.** It fetches the config document and does nothing
+  else: no dispatch, no indexing, no subscription renewal.
 
-```
-starter/      pages, Turtle, components, styles — copied per instance
-infra/        topology.toml, apply/destroy/doctor, lib/
-sites/        four vendored service repos (see sites/README.md)
-docs/         architecture and operations
-```
-
-The content repository is separate and has **no Netlify footprint**: no
-`netlify.toml`, no build, no project. It is pages, Turtle, components and
-styles, and the LDP serves them.
-
-## Facts that are load-bearing
-
-- **Origins are identities.** A WebID, an OIDC `iss` and an actor URI are bound
-  to their hostname. The `subdomain` values in the topology are the permanent
-  names of an instance; renaming one later invalidates logins, ACL entries and
-  followers. `*.netlify.app` works, and the deployment stays disposable until a
-  custom domain is registered — that step is planned, not built.
-- **`OWNER_WEBIDS` is the whole write model.** The LDP verifies any Solid-OIDC
-  issuer and gates writes only on that list, with `writeWebIds.length > 0 && …`.
-  Empty means anyone with a Solid login can `PUT`. `apply` refuses to run with
-  an empty list and `doctor` fails on it.
-- **Secrets are generated once and reused.** `JWKS` (idp and ap) and
-  `ACTOR_KEY_ENCRYPTION_KEY` (ap) live in `infra/state/<instance>.json`, 0600 and
-  git-ignored. Destroying keeps them by default, so a re-apply keeps the same
-  keys; `--purge-secrets` when an instance is finished for good.
-- **The webhook project is a receiver only.** The Netlify build verifies the
-  DPoP token, fetches the config document and returns. It does not dispatch
-  handlers, index pages, or renew subscriptions.
-- **`ap` cannot be built on this phone.** Edge functions need Deno, which has no
-  Android build, so `ap` carries `deploy_via = "proot"` and is built inside the
-  Ubuntu container with its own dependency tree. The other three build natively.
-- **Base directory, not package directory.** Each project deploys with base set
-  to `sites/<key>`, so every vendored `netlify.toml` keeps its relative paths
-  untouched. Package directory would require rewriting all of them.
-
-## Tests
-
-```bash
-npm test        # TOML reader and plan derivation; never touches the network
-```
-
-## Not built yet
-
-- Custom-domain registration as code (`POST /dns_zones` plus records).
-- Handler dispatch and subscription renewal for `hooks`.
-- A `sync-starter` that copies `starter/` changes into existing content repos
-  for review.
