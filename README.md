@@ -23,21 +23,17 @@ projects vendored here, applied and destroyed by script.
 
 ## How it works
 
-```
-                    ┌──────────────────────────┐
-   browser ────────▶│ ldp   Solid LDP          │──▶ GitHub content repo
-                    │       pages + Turtle     │    (the pod's storage)
-                    │       one origin         │
-                    └───────────┬──────────────┘
-                                │ SOLID_STORAGE_BASE_URL
-   Mastodon ◀──────────────────▶│ ap    ActivityPub actor per page
-                                │
-                    ┌───────────┴──────────────┐
-   login ──────────▶│ idp   Solid-OIDC issuer  │  WebIDs: /profile/<orcid>#me
-                    └──────────────────────────┘
-                    ┌──────────────────────────┐
-   pod webhook ────▶│ hooks WebhookChannel2023 │  receiver only
-                    └──────────────────────────┘
+```mermaid
+flowchart LR
+  reader(["reader"]) --> ldp["ldp<br/>Solid LDP<br/>pages + Turtle, one origin"]
+  reader -.->|sign in| idp["idp<br/>Solid-OIDC issuer<br/>WebIDs /profile/{orcid}#me"]
+  ldp --> repo[("GitHub content repo<br/>the pod's storage")]
+
+  mastodon(["Mastodon"]) <--> ap["ap<br/>ActivityPub actor per page"]
+  ap --> ldp
+
+  webhook(["pod webhook"]) --> hooks["hooks<br/>receiver only"]
+  hooks --> ldp
 ```
 
 The user interacts with the LDP and logging in uses the IdP. External users can also
