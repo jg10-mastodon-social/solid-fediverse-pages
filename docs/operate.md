@@ -258,48 +258,53 @@ node infra/deploy-one.mjs ldp
 node infra/deploy-one.mjs ap --build-only
 ```
 
-## The project that cannot build here
+## Building on Android
 
-`ap` bundles edge functions, and Netlify's bundler needs Deno. Deno has no
-Android build: on this phone the CLI downloads an `x86_64` binary for
-`android/arm64` and fails. The Ubuntu container has Deno, but its glibc `esbuild`
-cannot run the Android binaries in this checkout's `node_modules`.
+Android is the one platform where this stack does not build as-is, and it fails in a
+way that reads like a broken tool rather than a missing platform.
 
-So `ap` carries `deploy_via = "proot"`. `apply` skips it unless
+`ap` bundles edge functions, and Netlify's bundler needs Deno — which publishes no
+Android build, so on Termux the CLI downloads an `x86_64` binary for `android/arm64`
+and fails. The mismatch also runs the other way for the rest of the build: the
+Netlify CLI carries a glibc `esbuild`, and a checkout on Android holds Android
+binaries, so even with Deno present the CLI cannot use this project's dependencies.
+
+The other three services are unaffected. `ldp`, `idp` and `hooks` build natively on
+Android; `ldp` was measured at 7.3 seconds including function bundling.
+
+`ap` therefore carries `deploy_via = "proot"`. `apply` skips it unless
 `--include-proot`, and `deploy-one.mjs ap` stages a copy under `.deploy/ap` and
-builds it inside the container with its own dependency tree.
+builds it inside a Linux container, where a glibc toolchain and Deno both exist.
 
-Two things make this work, both learned the hard way in an earlier session:
+### One-time setup in the container
 
-- **One-time setup in the container**, so the build does not pay for it every
-  time:
+Three things belong to the container rather than to the instance, and are done once:
+
+- **Install the CLI**, so the build does not pay for a cold `npx` every time:
 
   ```bash
   proot-distro login ubuntu -- bash -lc 'npm i -g netlify-cli@27.20.1'
   ```
 
-  Without it the deploy falls back to `npx netlify-cli@27.20.1`, which works
-  but installs the whole CLI again on a cold cache.
+  Without it the deploy falls back to `npx netlify-cli@27.20.1`, which works but
+  installs the whole CLI again on a cold cache.
 - **Deno must be global in the container.** The edge bundler's own cache is
   `~/.config/netlify/deno-cli`; when it populates that itself on arm64 it has
   fetched an `x86_64` binary. Ubuntu's `/usr/local/bin/deno` (2.9.8 satisfies the
   required `^2.4.2`) is used instead once the bad cache directory is gone:
   `rm -rf ~/.config/netlify/deno-cli`. Alternatively seed the cache with an
   aarch64 `deno` plus a `version.txt` of `2.4.2`.
-- **The CLI must also be installed inside the container**, because its esbuild
-  is a native binary and this checkout carries Android ones. The container's
-  global prefix is not on PATH, so the deploy resolves the CLI from
-  `npm config get prefix` and runs it with the container's node. If it is
-  missing, the fallback is `npx netlify-cli@27.20.1`.
+- **The CLI must also be installed inside the container**, because its esbuild is a
+  native binary and an Android checkout carries Android ones. The container's global
+  prefix is not on PATH, so the deploy resolves the CLI from
+  `npm config get prefix` and runs it with the container's node. If it is missing,
+  the fallback is `npx netlify-cli@27.20.1`.
 
-Measured on this device: first build 873 s (installs the project's dependencies
-and the CLI is cold), warm build 118 s, and `.deploy/ap` settles at about 405 MB
-— it is a cache, so `rm -rf .deploy` reclaims it and costs one cold run to
-rebuild. The output includes `.netlify/edge-functions-dist`, which is the proof
-that Deno bundling actually happened.
-
-The other three — `ldp`, `idp`, `hooks` — build natively; `ldp` was measured at
-7.3 seconds including function bundling.
+Cost, measured on an arm64 Android device through Termux: first build 873 s
+(dependencies, and the CLI is cold), warm build 118 s, and `.deploy/ap` settles at
+about 405 MB. It is a cache — `rm -rf .deploy` reclaims it and costs one cold run to
+rebuild. The output includes `.netlify/edge-functions-dist`, which is what proves
+Deno bundling actually happened.
 
 `--link-repo` is the only path that needs a GitHub app installation. It is
 opt-in because, for this architecture, Netlify never has to build anything: the
