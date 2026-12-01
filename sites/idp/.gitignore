@@ -1,6 +1,7 @@
 node_modules/
 .netlify/
-public/
+public/*
+!public/index.html
 .build/
 src/private-key.ts
 src/base-url.ts

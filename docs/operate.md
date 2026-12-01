@@ -29,7 +29,7 @@ water-futures
   ✓ topology      …/infra/topology.local.toml parses (water-futures)
   ✓ content repo  jg10-mastodon-social/water-futures-content
   ✓ owner webid   https://…/profile/card#me — issuer https://…
-  ✓ orcid client  APP-UJXGF9HPZNXPOP4H
+  ✓ orcid client  APP-…
   · github token  GITHUB_TOKEN is empty
   ✓ netlify       jg10
   · projects      not created

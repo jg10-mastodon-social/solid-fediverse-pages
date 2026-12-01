@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solid-OIDC issuer</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 4rem auto; padding: 0 1.25rem; }
+  code { word-break: break-all; }
+  .muted { opacity: 0.7; }
+  .card { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 0.5rem; padding: 1rem; margin-top: 1.5rem; }
+  [hidden] { display: none; }
+</style>
+
+<h1>Solid-OIDC issuer</h1>
+<p>This host signs people in with ORCID and issues WebIDs of the form
+<code id="shape">…</code>. There is no account page here: applications start a
+login by sending a browser to <code id="authorize">…</authorize></code>.</p>
+
+<div class="card" id="landed" hidden>
+  <p><strong>A login just finished.</strong> A code was issued to the application that
+  started it:</p>
+  <p><code id="code"></code></p>
+  <p class="muted">Normally the application receives this at its own callback URL.
+  You are seeing it here because this page was registered as the redirect target —
+  which is what the setup login test does.</p>
+</div>
+
+<script>
+  const origin = location.origin;
+  document.getElementById('shape').textContent = origin + '/profile/<orcid>#me';
+  document.getElementById('authorize').textContent = origin + '/authorize';
+  const code = new URLSearchParams(location.search).get('code');
+  if (code) {
+    document.getElementById('code').textContent = code;
+    document.getElementById('landed').hidden = false;
+  }
+</script>

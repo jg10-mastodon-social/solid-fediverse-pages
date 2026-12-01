@@ -30,7 +30,12 @@ One addition, in `idp`: `public/index.html` is a landing page for the issuer's
 origin. Without it `/` is a Netlify 404, which is where a login test lands (its
 redirect URI is the IdP's root, since nothing else is deployed to receive a code),
 and a 404 there reads as a broken callback rather than a finished login. It is a
-local addition, not upstream.
+local addition, not upstream. A test fixture in `ldp` also named the upstream
+author's pod (`pod.<name>.id.au`); it is `pod.example` here, because a repository
+that is published should not carry someone's name as a test constant. That is the
+one edit to a vendored test file. Its `.gitignore` changed from `public/` to
+`public/*` with `!public/index.html`, because the vendored rule excluded the whole
+directory and a landing page that is not tracked would vanish on a fresh clone.
 
 Nothing else is modified. Resist editing these directories: a change here is
 either an upstream contribution or a fork, and either way it should be visible
