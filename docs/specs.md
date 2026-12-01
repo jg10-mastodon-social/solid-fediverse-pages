@@ -38,7 +38,7 @@ describes the code as shipped, not what upstream may add later.
 
 | Spec | Implemented here | Not implemented |
 | --- | --- | --- |
-| [ActivityPub](https://www.w3.org/TR/activitypub/) | actor, inbox, outbox, followers, following, shared inbox; `Follow` answered with a signed `Accept`; `Undo` `Follow` removes a follower | • client-to-server beyond `POST` to the outbox **(not required)** — no C2S discovery, inbox read API or following management for clients<br>• side effects for `Like`, `Announce`, `Delete` **(not required)** — stored as activities, not acted on<br>• `NodeInfo` **(not required)** — a separate FEP, not part of ActivityPub |
+| [ActivityPub](https://www.w3.org/TR/activitypub/) | actor, inbox, outbox, followers, following, shared inbox — collections served as AS2, the inbox behind a DPoP token, the outbox accepting activities; `Follow` answered with a signed `Accept`; `Undo` `Follow` removes a follower | • side effects for `Like`, `Announce`, `Delete` **(not required)** — stored as activities, not acted on<br>• `NodeInfo` **(not required)** — a separate FEP, not part of ActivityPub |
 | [ActivityStreams 2.0](https://www.w3.org/TR/activitystreams-core/) | actor and collections served as AS2 JSON (`application/activity+json`) | — |
 | [WebFinger](https://datatracker.ietf.org/doc/html/rfc7033) | `acct:` lookups from the actor registry | — |
 | [HTTP Signatures](https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12) | `Signature` header with `keyId`, `rsa-sha256` and `(request-target) host date digest content-type`; outgoing requests signed, incoming verified against the actor's published key | — |
