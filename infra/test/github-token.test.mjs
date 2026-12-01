@@ -13,30 +13,51 @@ function response(body, { status = 200, expiry = null } = {}) {
   };
 }
 
+// The repo read is a GET; anything else is the write probe. Fakeing both from one
+// response is how the false green got in: the repo body says push=true whether or
+// not the token may use it.
+function api({ repo, expiry = null, blobStatus = 201 } = {}) {
+  const body = repo ?? { full_name: 'jg10/wf-content', private: false, permissions: { push: true } };
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const method = init.method ?? 'GET';
+    calls.push({ url: String(url), method });
+    if (method === 'POST') return response({}, { status: blobStatus });
+    return response(body, { expiry });
+  };
+  return { fetchImpl, calls };
+}
+
 test('a token with write access to a private repo passes and reports its expiry', async () => {
-  const result = await checkGithubRepo(
-    { token: 'ghp_x', repo: 'jg10/wf-content' },
-    {
-      fetchImpl: async () =>
-        response(
-          { full_name: 'jg10/wf-content', private: true, permissions: { push: true } },
-          { expiry: '2027-02-01 12:00:00 UTC' },
-        ),
-    },
-  );
+  const { fetchImpl, calls } = api({
+    repo: { full_name: 'jg10/wf-content', private: true, permissions: { push: true } },
+    expiry: '2027-02-01 12:00:00 UTC',
+  });
+  const result = await checkGithubRepo({ token: 'ghp_x', repo: 'jg10/wf-content' }, { fetchImpl });
   assert.equal(result.ok, true);
   assert.equal(result.private, true);
   assert.equal(result.expires, '2027-02-01 12:00:00 UTC');
   assert.match(result.reason, /private/);
+  assert.deepEqual(calls.map((call) => call.method), ['GET', 'POST']);
+  assert.match(calls[1].url, /\/repos\/jg10\/wf-content\/git\/blobs$/);
 });
 
 test('a read-only token fails: the LDP commits drafts', async () => {
-  const result = await checkGithubRepo(
-    { token: 'ghp_x', repo: 'jg10/wf-content' },
-    { fetchImpl: async () => response({ full_name: 'jg10/wf-content', permissions: { push: false } }) },
-  );
+  const { fetchImpl, calls } = api({ repo: { full_name: 'jg10/wf-content', permissions: { push: false } } });
+  const result = await checkGithubRepo({ token: 'ghp_x', repo: 'jg10/wf-content' }, { fetchImpl });
   assert.equal(result.ok, false);
   assert.match(result.reason, /read but not write/);
+  // No point probing a write the account cannot make.
+  assert.equal(calls.length, 1);
+});
+
+test('a fine-grained token without Contents: write is red even though the account may push', async () => {
+  const { fetchImpl } = api({ blobStatus: 403 });
+  const result = await checkGithubRepo({ token: 'ghp_x', repo: 'jg10/wf-content' }, { fetchImpl });
+  assert.equal(result.ok, false);
+  assert.equal(result.canPush, false);
+  assert.match(result.reason, /read but not write/);
+  assert.match(result.reason, /403/);
 });
 
 test('401 and 404 say different things', async () => {

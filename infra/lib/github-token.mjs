@@ -50,8 +50,47 @@ export function tokenInstructions({ repo = '<owner>/<repo>', instance = '' } = {
   ];
 }
 
-// One request answers: is the token alive, does it see this repo, can it write,
-// and when does it expire. The expiry header is only sent for tokens that
+const READ_ONLY =
+  'the token can read but not write: the LDP commits drafts, so it needs Contents: read and write';
+
+function headers(token) {
+  return {
+    accept: 'application/vnd.github+json',
+    authorization: `Bearer ${token}`,
+    'user-agent': 'solid-fediverse-pages',
+  };
+}
+
+// `permissions.push` on the repo is the *user's* right, not the token's grant. A
+// fine-grained PAT scoped to Contents: read still reports push=true and then
+// fails on the first ref with 403 "Resource not accessible by personal access
+// token" — a green check over a pod that cannot publish. The only honest test is
+// a write, and a blob is the cheapest one that leaves nothing behind: it is
+// unreferenced, so it never appears in a listing, a branch or a commit the way a
+// probe ref would if cleanup failed.
+async function writeProbe({ token, repo, api, fetchImpl, timeoutMs }) {
+  try {
+    const response = await fetchImpl(`${api}/repos/${repo}/git/blobs`, {
+      method: 'POST',
+      headers: { ...headers(token), 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'write probe\n', encoding: 'utf-8' }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (response.ok) return { ok: true };
+    // 403 is a fine-grained token without Contents: write; 404 is a classic token
+    // without the repo scope, which GitHub hides rather than refuses.
+    if (response.status === 403 || response.status === 404) {
+      return { ok: false, reason: `${READ_ONLY} (POST /git/blobs → ${response.status})` };
+    }
+    if (response.status === 401) return { ok: false, reason: 'GitHub rejected the token (401)' };
+    return { ok: false, reason: `could not confirm write access: POST /git/blobs → HTTP ${response.status}` };
+  } catch (error) {
+    return { ok: false, reason: `could not reach ${api}: ${error.message}` };
+  }
+}
+
+// Two requests answer: is the token alive and does it see this repo, may it
+// write, and when does it expire. The expiry header is only sent for tokens that
 // expire, so its absence means "no expiry", not "unknown".
 export async function checkGithubRepo(
   { token, repo, api = 'https://api.github.com' },
@@ -62,11 +101,7 @@ export async function checkGithubRepo(
 
   try {
     const response = await fetchImpl(`${api}/repos/${repo}`, {
-      headers: {
-        accept: 'application/vnd.github+json',
-        authorization: `Bearer ${token}`,
-        'user-agent': 'solid-fediverse-pages',
-      },
+      headers: headers(token),
       signal: AbortSignal.timeout(timeoutMs),
     });
 
@@ -82,19 +117,25 @@ export async function checkGithubRepo(
 
     const body = await response.json();
     const expires = response.headers.get('github-authentication-token-expiration');
-    const canPush = body.permissions?.push === true;
+    const userCanPush = body.permissions?.push === true;
 
     // A read-only token is not a warning: publishing needs commits, so it cannot
-    // serve drafts and the pod would fail on the first write.
+    // serve drafts and the pod would fail on the first write. Ask the API what it
+    // will accept, rather than what the account is allowed to do.
+    const probe = userCanPush
+      ? await writeProbe({ token, repo, api, fetchImpl, timeoutMs })
+      : { ok: false, reason: READ_ONLY };
+
     return {
-      ok: canPush,
+      ok: probe.ok,
       repo: body.full_name,
       private: body.private === true,
-      canPush,
+      canPush: probe.ok,
+      writeProbe: probe.ok,
       expires: expires || null,
-      reason: canPush
+      reason: probe.ok
         ? `ok (${body.private ? 'private' : 'public'}${expires ? `, expires ${expires}` : ', no expiry'})`
-        : 'the token can read but not write: the LDP commits drafts, so it needs Contents: read and write',
+        : probe.reason,
     };
   } catch (error) {
     return { ok: false, reason: `could not reach ${api}: ${error.message}` };
