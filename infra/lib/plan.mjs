@@ -133,7 +133,7 @@ export function buildPlan({ topology, urls, secrets, environment = {} }) {
   return { instance: instance.name, urls, projects };
 }
 
-export function planProblems({ topology, plan }) {
+export function planProblems({ topology, plan, projectProblem = () => null }) {
   const problems = [];
 
   if (!topology.instance.content_repo) problems.push('instance.content_repo is required');
@@ -168,6 +168,12 @@ export function planProblems({ topology, plan }) {
   }
 
   for (const project of plan.projects) {
+    // Deploy-path problems are the caller's to name: whether a native deploy can
+    // carry a site's edge functions depends on the platform, and this file stays
+    // free of both the filesystem and `process.platform`.
+    const extra = projectProblem(project);
+    if (extra) problems.push(extra);
+
     const blank = project.env
       .filter((item) => !item.value
         && !(project.key === 'idp' && item.key.startsWith('ORCID_'))

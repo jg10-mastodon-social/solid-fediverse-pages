@@ -22,7 +22,7 @@ import { parseToml } from './lib/toml.mjs';
 import { buildPlan, planProblems, predictedUrls } from './lib/plan.mjs';
 import { ensureSecrets, loadState, saveState } from './lib/state.mjs';
 import { NetlifyClient, NetlifyError, repoRoot, netlifyBin } from './lib/netlify.mjs';
-import { deployProject } from './lib/deploy.mjs';
+import { deployProject, edgeFunctionsProblem } from './lib/deploy.mjs';
 import { initAndCommit } from './lib/git-scaffold.mjs';
 import { closing } from './lib/closing.mjs';
 import { actorName, actorStatus, createActor, loadLoginToken } from './lib/ap-actor.mjs';
@@ -288,7 +288,11 @@ async function main() {
     : predictedUrls(topology);
 
   const makePlan = () => buildPlan({ topology, urls, secrets, environment: process.env });
-  const currentProblems = () => planProblems({ topology, plan: makePlan() });
+  const currentProblems = () => planProblems({
+    topology,
+    plan: makePlan(),
+    projectProblem: edgeFunctionsProblem,
+  });
 
   if (options.dryRun) {
     const plan = makePlan();

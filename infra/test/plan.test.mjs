@@ -128,6 +128,19 @@ test('a complete topology has no problems', () => {
   assert.deepEqual(planProblems({ topology, plan: plan() }), []);
 });
 
+test('a deploy-path problem named by the caller stops apply', () => {
+  const problems = planProblems({
+    topology,
+    plan: plan(),
+    projectProblem: (project) => (project.key === 'ap' ? 'ap: sites/ap has edge functions' : null),
+  });
+  assert.ok(problems.some((p) => /ap: sites\/ap has edge functions/.test(p)), problems.join('|'));
+});
+
+test('a topology with no deploy-path problem is clean', () => {
+  assert.deepEqual(planProblems({ topology, plan: plan(), projectProblem: () => null }), []);
+});
+
 test('build settings name the base directory, not the repo', () => {
   const built = plan();
   for (const project of built.projects) {

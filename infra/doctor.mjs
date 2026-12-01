@@ -15,6 +15,7 @@ import { buildPlan } from './lib/plan.mjs';
 import { loadState, statePath } from './lib/state.mjs';
 import { NetlifyClient } from './lib/netlify.mjs';
 import { trustsOnly } from './lib/issuers.mjs';
+import { actorName } from './lib/ap-actor.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TIMEOUT_MS = 15000;
@@ -154,13 +155,15 @@ async function main() {
   const webhooks = await probe(`${urls.ldp}/settings/webhooks.ttl`, { accept: 'text/turtle' });
   check(webhooks.ok && webhooks.status === 200, 'ldp: settings/webhooks.ttl exists', webhooks.error ?? `HTTP ${webhooks.status}`);
 
-  const webfinger = await probe(
-    `${urls.ap}/.well-known/webfinger?resource=acct:doctor@${new URL(urls.ap).host}`,
-  );
+  // The handle the page tells people to search for, not a made-up one: a 404 for
+  // `acct:doctor@…` proves nothing and stays green when webfinger is missing
+  // altogether, which is how ap deployed without its edge functions.
+  const handle = `acct:${actorName(instance.name)}@${new URL(urls.ap).host}`;
+  const webfinger = await probe(`${urls.ap}/.well-known/webfinger?resource=${encodeURIComponent(handle)}`);
   check(
-    webfinger.ok && (webfinger.status === 200 || webfinger.status === 404),
-    'ap: webfinger responds',
-    webfinger.error ?? `HTTP ${webfinger.status}`,
+    webfinger.ok && webfinger.status === 200 && webfinger.body.includes(`${urls.ap}/${actorName(instance.name)}`),
+    'ap: webfinger resolves the home actor',
+    webfinger.error ?? `HTTP ${webfinger.status} for ${handle}`,
   );
 
   const preflight = await probe(`${urls.hooks}/webhook`, { method: 'OPTIONS' });

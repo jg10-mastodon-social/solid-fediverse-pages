@@ -11,11 +11,38 @@
 // would have.
 
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { repoRoot } from './netlify.mjs';
 
 const SKIP_TOP_LEVEL = new Set(['node_modules', '.git', 'public', '.netlify', '.deploy']);
+
+// Edge functions are the half of a site that `--no-build` cannot produce, and the
+// half whose absence is quiet: the project deploys, the routes that live in the
+// function are simply not there. Callers ask before choosing a deploy path.
+export function hasEdgeFunctions(dir) {
+  const root = join(dir, 'netlify', 'edge-functions');
+  if (!existsSync(root)) return false;
+  return readdirSync(root).some((name) => /\.(?:ts|mts|js|mjs)$/u.test(name));
+}
+
+// The bundler Netlify uses here is Deno, which publishes no Android build: on
+// Termux the CLI downloads an x86_64 binary and fails. Everywhere else the CLI
+// bundles edge functions itself, so `proot` is an Android-only answer and a
+// non-Android host is better served by the native path learning to bundle.
+export function bundlesEdgeFunctions() {
+  return process.platform !== 'android';
+}
+
+// The one place that decides whether a project's deploy will carry its edge
+// functions: null when it will, or when the project does not have any, and a
+// sentence when the chosen path would quietly drop them.
+export function edgeFunctionsProblem(project) {
+  if (project.deployVia !== 'native') return null;
+  if (!hasEdgeFunctions(join(repoRoot, project.base))) return null;
+  if (bundlesEdgeFunctions()) return null;
+  return `${project.key}: ${project.base} has edge functions, and ${process.platform} has no Deno to bundle them — set deploy_via = "proot" for ${project.key}`;
+}
 
 // stdin is ignored rather than inherited: an interactive prompt then fails fast
 // instead of hanging a script that may run unattended.
@@ -57,6 +84,18 @@ async function deployNative({ project, site, token, netlifyBin, log, install, bu
   const cwd = join(repoRoot, project.base);
   if (!existsSync(cwd)) return { ok: false, output: `missing ${cwd}` };
 
+  // Native deploys can bundle edge functions only where Deno runs. Elsewhere the
+  // only honest options are the proot path or a clear refusal — a deploy that
+  // uploads and leaves the routes behind reads as success, which is how
+  // water-futures went live without /.well-known/webfinger.
+  const edgeFunctions = hasEdgeFunctions(cwd);
+  if (edgeFunctions && !bundlesEdgeFunctions()) {
+    return {
+      ok: false,
+      output: `${project.base} has edge functions, and ${process.platform} has no Deno to bundle them. Set deploy_via = "proot" for ${project.key}, or run: node infra/deploy-one.mjs ${project.key}`,
+    };
+  }
+
   if (!existsSync(join(cwd, 'node_modules'))) {
     if (!install) return { ok: false, output: `${project.base} has no node_modules (run without --no-install)` };
     const installed = await run('npm', ['install', '--no-audit', '--no-fund'], { cwd, env: process.env, log });
@@ -73,13 +112,22 @@ async function deployNative({ project, site, token, netlifyBin, log, install, bu
   // this instance's origin instead of bundling the previous owner's.
   rmSync(join(cwd, 'src', 'base-url.ts'), { force: true });
 
-  // Build here, not through the CLI. `netlify build` and `netlify deploy` fetch
-  // the site's environment over the API, and secrets come back masked (`****`),
-  // which replaces the real values for the build. Any build command that parses a
-  // secret then gets a redaction placeholder — idp and ap both do that with JWKS.
-  // Running the command with the plan's environment, then deploying with
-  // --no-build, keeps the values real.
-  const built = await run('sh', ['-c', project.command], { cwd, env, log });
+  // Build here, not through `netlify deploy`. `netlify build` and `netlify deploy`
+  // without `--offline` fetch the site's environment over the API, and secrets come
+  // back masked (`****`), which replaces the real values for the build. Any build
+  // command that parses a secret then gets a redaction placeholder — idp and ap
+  // both do that with JWKS. `--offline` keeps the plan's environment and is the
+  // only path that writes `.netlify/edge-functions-dist`, so a site with edge
+  // functions is built by the CLI and everything else by its command alone.
+  const built = edgeFunctions
+    ? await run(netlifyBin, ['build', '--offline'], {
+      cwd,
+      // Same reason the proot path unsets them: with a site id the CLI reaches
+      // for the API and the masked environment comes back.
+      env: Object.fromEntries(Object.entries(env).filter(([key]) => key !== 'NETLIFY_SITE_ID' && key !== 'NETLIFY_AUTH_TOKEN')),
+      log,
+    })
+    : await run('sh', ['-c', project.command], { cwd, env, log });
   if (!built.ok) return { ok: false, output: `build failed\n${built.output}` };
   if (buildOnly) return { ok: true, output: 'built' };
 
@@ -118,6 +166,19 @@ async function deployViaProot({ project, site, token, log, install, buildOnly })
   const source = join(repoRoot, project.base);
   const stage = join(repoRoot, '.deploy', project.key);
   const env = deployEnvironment({ project, site, token });
+
+  // `proot` is the Android answer to "no Deno here", but the topology template
+  // carries it, so a Linux or macOS host inherits a path it cannot run. Say that
+  // instead of failing with the spawn error for a missing binary.
+  const hasProot = (process.env.PATH ?? '')
+    .split(':')
+    .some((dir) => existsSync(join(dir, 'proot-distro')));
+  if (!hasProot) {
+    return {
+      ok: false,
+      output: `${project.key} is set to deploy_via = "proot", but proot-distro is not installed here (${process.platform}). Set deploy_via = "native" — the native path bundles edge functions with netlify build --offline.`,
+    };
+  }
 
   mkdirSync(stage, { recursive: true });
   rmSync(join(stage, 'src', 'base-url.ts'), { force: true });
